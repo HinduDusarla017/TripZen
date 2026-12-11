@@ -12,6 +12,14 @@
   --color-surface-ice: #F4F8FC;
 }
 
+:root {
+  --font-editorial: "Iowan Old Style", "Baskerville", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
 @layer base {
   body {
     font-family: var(--font-sans);
@@ -68,4 +76,475 @@
 .tripzen-marker {
   background: transparent;
   border: none;
+}
+
+.horizon-portal-wrap {
+  width: 100%;
+  margin: 0;
+}
+
+.horizon-portal {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 570px;
+  aspect-ratio: 0.88;
+  margin-inline: auto;
+  touch-action: pan-y;
+}
+
+.horizon-portal__halo,
+.horizon-portal__frame,
+.horizon-portal__opening {
+  border-radius: 50% 50% 1.1rem 1.1rem / 37% 37% 1.1rem 1.1rem;
+}
+
+.horizon-portal__halo {
+  position: absolute;
+  inset: 3% 5% 2%;
+  border: 1px solid rgba(197, 165, 114, 0.58);
+  transform: translate3d(var(--layer-x, 0px), var(--layer-y, 0px), 0);
+  transition: transform 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.horizon-portal__frame {
+  position: absolute;
+  inset: 4% 9% 6%;
+  padding: clamp(7px, 1.2vw, 13px);
+  border: 1px solid rgba(197, 165, 114, 0.88);
+  background: #e7e0d1;
+  box-shadow:
+    0 28px 70px -35px rgba(32, 40, 32, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+  transform: translate3d(var(--layer-x, 0px), var(--layer-y, 0px), 0);
+  transition: transform 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.horizon-portal__opening {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: #294536;
+}
+
+.horizon-portal__scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 1700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.horizon-portal__scene.is-active {
+  opacity: 1;
+}
+
+.horizon-portal__scene img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: translate3d(var(--layer-x, 0px), var(--layer-y, 0px), 0) scale(1.045);
+  transition:
+    transform 8000ms cubic-bezier(0.2, 0.65, 0.25, 1),
+    opacity 1700ms ease;
+}
+
+.horizon-portal__scene.is-active img {
+  transform: translate3d(var(--layer-x, 0px), var(--layer-y, 0px), 0) scale(1.12);
+}
+
+.horizon-portal__shade {
+  position: absolute;
+  inset: 35% 0 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 10%, rgba(20, 33, 25, 0.08) 42%, rgba(20, 33, 25, 0.72) 100%);
+}
+
+.horizon-portal__caption {
+  position: absolute;
+  right: 1.1rem;
+  bottom: 1.25rem;
+  left: 1.1rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+  color: #fffaf0;
+  font-family: var(--font-editorial);
+  font-size: clamp(1.1rem, 2.2vw, 1.55rem);
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.3);
+}
+
+.horizon-portal__caption-index {
+  color: #e3cda7;
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+.horizon-portal__scene-controls {
+  position: absolute;
+  right: 1.15rem;
+  bottom: 1.55rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.horizon-portal__scene-button {
+  width: 7px;
+  height: 7px;
+  border: 1px solid rgba(255, 250, 240, 0.86);
+  border-radius: 50%;
+  background: rgba(255, 250, 240, 0.25);
+  transition:
+    width 250ms ease,
+    background-color 250ms ease;
+}
+
+.horizon-portal__scene-button.is-active {
+  width: 21px;
+  border-radius: 999px;
+  background: #e3cda7;
+}
+
+.horizon-portal__scene-button:focus-visible {
+  outline: 2px solid #fffaf0;
+  outline-offset: 3px;
+}
+
+.horizon-portal__floor {
+  position: absolute;
+  z-index: -1;
+  right: 5%;
+  bottom: 2%;
+  left: 5%;
+  height: 5%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(41, 69, 54, 0.16), transparent 68%);
+  filter: blur(7px);
+}
+
+.travel-dna-question {
+  animation: travelDNAQuestionEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.travel-dna-option:focus-visible,
+.travel-dna-secondary:focus-visible,
+.travel-dna-text-button:focus-visible,
+.travel-dna-primary:focus-visible {
+  outline: 2px solid #526b53;
+  outline-offset: 3px;
+}
+
+.travel-dna-secondary,
+.travel-dna-text-button,
+.travel-dna-primary {
+  min-height: 2.75rem;
+  border-radius: 999px;
+  padding: 0.65rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 650;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+
+.travel-dna-secondary {
+  border: 1px solid rgba(41, 69, 54, 0.16);
+  color: #526b53;
+}
+
+.travel-dna-secondary:hover:not(:disabled) {
+  border-color: rgba(41, 69, 54, 0.35);
+  background: #f1f0e8;
+}
+
+.travel-dna-secondary:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.travel-dna-text-button {
+  color: #777e70;
+}
+
+.travel-dna-text-button:hover {
+  color: #294536;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.travel-dna-primary {
+  min-width: 10rem;
+  background: #294536;
+  color: #f4f0e6;
+  box-shadow: 0 8px 22px -12px rgba(41, 69, 54, 0.72);
+}
+
+.travel-dna-primary:hover {
+  transform: translateY(-1px);
+  background: #20382b;
+}
+
+@keyframes travelDNAQuestionEnter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-card {
+  width: min(100%, 29rem);
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  border: 1px solid rgba(41, 69, 54, 0.14);
+  border-radius: 1.5rem;
+  background: #fcfbf7;
+  box-shadow: 0 20px 60px -38px rgba(32, 40, 32, 0.42);
+}
+
+.auth-eyebrow {
+  color: #96794e;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.auth-title {
+  margin-top: 0.8rem;
+  color: #294536;
+  font-family: var(--font-editorial);
+  font-size: clamp(2.1rem, 7vw, 2.85rem);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+}
+
+.auth-copy {
+  margin-top: 0.7rem;
+  margin-bottom: 1.6rem;
+  color: #687264;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.auth-label {
+  display: block;
+  color: #294536;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.auth-input {
+  width: 100%;
+  border: 1px solid rgba(41, 69, 54, 0.2);
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 0.8rem 1rem;
+  color: #202820;
+  font-size: 0.9rem;
+  outline: none;
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.auth-input::placeholder {
+  color: #969b8f;
+}
+
+.auth-input:focus {
+  border-color: #526b53;
+  box-shadow: 0 0 0 3px rgba(164, 179, 151, 0.28);
+}
+
+.auth-submit {
+  display: inline-flex;
+  min-height: 2.9rem;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #294536;
+  border-radius: 0.75rem;
+  background: #294536;
+  padding: 0.75rem 1rem;
+  color: #f4f0e6;
+  font-size: 0.88rem;
+  font-weight: 650;
+  transition:
+    background-color 180ms ease,
+    transform 180ms ease,
+    opacity 180ms ease;
+}
+
+.auth-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #20382b;
+}
+
+.auth-submit:focus-visible {
+  outline: 2px solid #294536;
+  outline-offset: 3px;
+}
+
+.auth-submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 1.3rem 0;
+  color: #83897d;
+  font-size: 0.7rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  height: 1px;
+  flex: 1;
+  background: rgba(41, 69, 54, 0.12);
+  content: "";
+}
+
+.auth-message {
+  margin-bottom: 1rem;
+  border: 1px solid;
+  border-radius: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.auth-message--error {
+  border-color: #e9caca;
+  background: #fbf0ee;
+  color: #8d3932;
+}
+
+.auth-message--success {
+  border-color: #cdd9c7;
+  background: #eef2e9;
+  color: #3f6245;
+}
+
+.auth-switch {
+  margin-top: 1.3rem;
+  color: #71796b;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.auth-inline-link {
+  color: #294536;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: #a4b397;
+  text-underline-offset: 3px;
+}
+
+.auth-inline-link:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid #294536;
+  outline-offset: 3px;
+}
+
+.portal-reveal {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  pointer-events: none;
+  background: #294536;
+  clip-path: ellipse(12% 18% at 50% 50%);
+  animation: portal-expand 900ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+.portal-reveal__arch {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(42vw, 42vh);
+  aspect-ratio: 0.78;
+  border: 1px solid rgba(233, 213, 176, 0.72);
+  border-radius: 50% 50% 0.8rem 0.8rem / 37% 37% 0.8rem 0.8rem;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transform: translate(-50%, -50%);
+  animation: portal-arch-expand 900ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+@keyframes portal-expand {
+  0% {
+    clip-path: ellipse(12% 18% at 50% 50%);
+    opacity: 1;
+  }
+  72% {
+    clip-path: ellipse(150% 180% at 50% 50%);
+    opacity: 1;
+  }
+  100% {
+    clip-path: ellipse(150% 180% at 50% 50%);
+    opacity: 0;
+  }
+}
+
+@keyframes portal-arch-expand {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.55);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(6.5);
+  }
+}
+
+@media (max-width: 640px) {
+  .horizon-portal {
+    max-width: 420px;
+  }
+
+  .horizon-portal__caption {
+    right: 0.9rem;
+    bottom: 1rem;
+    left: 0.9rem;
+  }
+
+  .horizon-portal__scene-controls {
+    right: 0.9rem;
+    bottom: 1.3rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .horizon-portal__scene,
+  .horizon-portal__scene img,
+  .horizon-portal__frame,
+  .horizon-portal__halo,
+  .horizon-portal__scene-button {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .portal-reveal,
+  .portal-reveal__arch {
+    animation-duration: 1ms !important;
+  }
+
+  .travel-dna-question,
+  .travel-dna-option,
+  .travel-dna-secondary,
+  .travel-dna-text-button,
+  .travel-dna-primary {
+    animation-duration: 1ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

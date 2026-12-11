@@ -38,7 +38,7 @@ export default function AboutPage() {
             {
               icon: MapPin,
               title: 'Geography That Flows',
-              desc: 'Interactive OpenStreetMap routes ensure every day flows logically without backtracking.',
+              desc: 'Curated itineraries show selected waypoints on OpenStreetMap; connecting lines are not road directions.',
             },
           ].map((pillar) => {
             const Icon = pillar.icon;
@@ -74,7 +74,7 @@ export default function AboutPage() {
             </p>
             <div className="flex items-center gap-2 text-xs font-semibold text-sky-700 pt-1">
               <ShieldCheck className="w-4 h-4 text-sky-500" />
-              Curated routes verified for real travel pacing across Araku Valley, Hampi, Coorg & beyond.
+              Curated itinerary details are planning suggestions. Confirm routes, opening hours, and availability before travel.
             </div>
           </div>
           <div className="lg:col-span-5 flex flex-col gap-3 bg-[#F4F8FC] p-6 rounded-2xl border border-slate-200/70">

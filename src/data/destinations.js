@@ -18,8 +18,6 @@ export const DESTINATIONS = [
     },
     duration: '3 Days / 2 Nights',
     bestSeason: 'October – March',
-    rating: 4.8,
-    matchBase: 95,
     categories: ['Mountains & Valleys', 'Coffee & Nature', 'Road Trips', 'Photography'],
     idealFor: ['Students', 'Solo', 'Families', 'Senior Travellers'],
     coordinates: [18.3273, 82.8775],
@@ -207,8 +205,6 @@ export const DESTINATIONS = [
     },
     duration: '3 Days / 2 Nights',
     bestSeason: 'October – February',
-    rating: 4.9,
-    matchBase: 97,
     categories: ['Heritage & History', 'Photography', 'Spiritual & Calm', 'Adventure'],
     idealFor: ['Solo', 'Students', 'Families', 'Senior Travellers'],
     coordinates: [15.335, 76.46],
@@ -396,8 +392,6 @@ export const DESTINATIONS = [
     },
     duration: '3 Days / 2 Nights',
     bestSeason: 'September – March',
-    rating: 4.9,
-    matchBase: 98,
     categories: ['Coffee & Nature', 'Mountains & Valleys', 'Wellness & Calm', 'Road Trips'],
     idealFor: ['Families', 'Solo', 'Senior Travellers', 'Students'],
     coordinates: [12.4244, 75.7382],
@@ -585,8 +579,6 @@ export const DESTINATIONS = [
     },
     duration: '3 Days / 2 Nights',
     bestSeason: 'October – March',
-    rating: 4.9,
-    matchBase: 94,
     categories: ['Heritage & History', 'Photography', 'Wellness & Calm', 'Local Cuisine'],
     idealFor: ['Families', 'Senior Travellers', 'Solo', 'Students'],
     coordinates: [24.5764, 73.6835],
@@ -774,8 +766,6 @@ export const DESTINATIONS = [
     },
     duration: '4 Days / 3 Nights',
     bestSeason: 'May – October',
-    rating: 4.9,
-    matchBase: 92,
     categories: ['Mountains & Valleys', 'Adventure', 'Road Trips', 'Photography'],
     idealFor: ['Solo', 'Students', 'Adventure Seekers'],
     coordinates: [32.2461, 78.0349],
@@ -992,33 +982,4 @@ export function formatINR(amount) {
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format(amount);
-}
-
-export function scoreDestinationMatch(destination, preferences) {
-  if (!preferences) return destination.matchBase;
-  let score = 72;
-
-  const budget = Number(preferences.budget) || 15000;
-  if (budget >= destination.estimatedBudget.min && budget <= destination.estimatedBudget.max + 5000) {
-    score += 14;
-  } else if (budget > destination.estimatedBudget.max) {
-    score += 10;
-  } else {
-    score += 3;
-  }
-
-  if (preferences.interests?.length) {
-    const overlap = preferences.interests.filter((interest) =>
-      destination.categories.includes(interest)
-    ).length;
-    score += Math.min(overlap * 6, 12);
-  } else {
-    score += 8;
-  }
-
-  if (preferences.travellerType && destination.idealFor.includes(preferences.travellerType)) {
-    score += 4;
-  }
-
-  return Math.min(99, Math.max(76, score));
 }

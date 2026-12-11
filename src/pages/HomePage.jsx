@@ -17,7 +17,6 @@ import {
   Users,
   HeartHandshake,
   CheckCircle2,
-  Star,
   Clock,
 } from 'lucide-react';
 import { DESTINATIONS, POPULAR_ORIGIN_CITIES } from '../data/destinations';
@@ -44,15 +43,13 @@ export default function HomePage() {
 
   const handleHeroSearch = (e) => {
     e.preventDefault();
-    navigate('/explore', {
+    navigate('/planner', {
       state: {
-        preferences: {
+        prefill: {
           origin: quickOrigin,
           budget: Number(quickBudget),
           interests: [STYLE_TO_INTEREST[quickStyle] || 'Mountains & Valleys'],
           travellerType: quickTraveller,
-          startDate: '',
-          endDate: '',
         },
       },
     });
@@ -78,7 +75,7 @@ export default function HomePage() {
       icon: Map,
       title: 'Step Into a Living Itinerary',
       description:
-        'Get a day-wise timeline, interactive OpenStreetMap route, realistic INR breakdown, stays, and food picks.',
+        'Get a day-wise timeline, a map of curated waypoints, estimated costs, stays, and food suggestions.',
     },
   ];
 
@@ -97,15 +94,15 @@ export default function HomePage() {
     },
     {
       icon: MapPin,
-      title: 'Interactive Map Routing',
+      title: 'Interactive Itinerary Maps',
       description:
-        'Every day-wise plan connects cleanly on an interactive Leaflet OpenStreetMap so distances always make sense.',
+        'Explore curated itinerary waypoints on Leaflet and OpenStreetMap. Connecting lines are visual guides, not road directions.',
     },
     {
       icon: CloudSun,
       title: 'Weather & Season Intelligence',
       description:
-        'Live seasonal climate notes and honest forecast-pending indicators help you pack right and time sunrises.',
+        'Live weather is shown when available; curated itineraries use climate references, not trip-date forecasts.',
     },
     {
       icon: Utensils,
@@ -244,7 +241,7 @@ export default function HomePage() {
               <div className="lg:col-span-3 space-y-1.5">
                 <label className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   <Wallet className="w-3.5 h-3.5 text-sky-500" />
-                  Budget (INR)
+                  Budget per person (INR)
                 </label>
                 <select
                   value={quickBudget}
@@ -282,7 +279,7 @@ export default function HomePage() {
               <div className="lg:col-span-2 space-y-1.5">
                 <label className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   <Users className="w-3.5 h-3.5 text-sky-500" />
-                  Travellers
+                  Traveller type
                 </label>
                 <select
                   value={quickTraveller}
@@ -398,10 +395,6 @@ export default function HomePage() {
                   <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/90 backdrop-blur-md text-xs font-semibold text-[#0B1F3A]">
                     <MapPin className="w-3.5 h-3.5 text-sky-500" />
                     {dest.state}
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#0B1F3A]/75 backdrop-blur-md text-xs font-semibold text-white">
-                    <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                    {dest.rating}
                   </span>
                 </div>
 
@@ -593,12 +586,8 @@ export default function HomePage() {
                     desc: 'Every route adapts to your origin city, dates, budget ceiling, and group pace.',
                   },
                   {
-                    title: 'Map-verified daily pacing',
-                    desc: 'Stops are grouped geographically so you spend hours exploring, not stuck in traffic.',
-                  },
-                  {
                     title: 'Honest weather & seasonal readiness',
-                    desc: 'Clear climate insight plus forecast-pending awareness when booking weeks ahead.',
+                    desc: 'Live weather is shown when available; curated climate references are not trip-date forecasts.',
                   },
                 ].map((item) => (
                   <div key={item.title} className="flex items-start gap-3.5">
@@ -644,10 +633,10 @@ export default function HomePage() {
                   <div className="absolute inset-0 bg-gradient-to-t from-[#071426]/80 via-transparent to-transparent" />
                   <div className="absolute top-3 left-3 flex items-center gap-2">
                     <span className="px-3 py-1 rounded-full bg-white/95 text-xs font-bold text-[#0B1F3A]">
-                      98% Style Match
+                      Illustrative itinerary
                     </span>
                     <span className="px-3 py-1 rounded-full bg-[#0B1F3A]/85 text-xs font-medium text-sky-300">
-                      20°C · Misty Breeze
+                      Climate example · not a forecast
                     </span>
                   </div>
                   <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between text-white">
@@ -666,7 +655,7 @@ export default function HomePage() {
                   <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400 px-1">
                     <span>Day 1 · Estate & Ridge Circuit</span>
                     <span className="text-sky-600 flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5" /> Interactive Map Ready
+                      <Calendar className="w-3.5 h-3.5" /> Illustrative preview
                     </span>
                   </div>
                   {[

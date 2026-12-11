@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   MapPin,
   Sparkles,
@@ -7,7 +7,6 @@ import {
   Search,
   Wallet,
   SlidersHorizontal,
-  Star,
   Clock,
   RotateCcw,
   LoaderCircle,
@@ -16,7 +15,6 @@ import {
 import {
   DESTINATIONS,
   formatINR,
-  scoreDestinationMatch,
 } from '../data/destinations';
 import { discoverDestinations } from '../services/api';
 
@@ -33,6 +31,9 @@ function toApiPreferences(preferences) {
     interests: preferences.interests,
     traveller_category: preferences.travellerType,
     number_of_travellers: numberOfTravellers,
+    ...(preferences.travelPreferences
+      ? { travel_preferences: preferences.travelPreferences }
+      : {}),
   };
 }
 
@@ -40,32 +41,17 @@ function slugify(value) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
-const FILTER_TABS = [
-  'All Destinations',
-  'Mountains & Valleys',
-  'Heritage & History',
-  'Coffee & Nature',
-  'Under ₹15,000',
-];
+const ALL_DESTINATIONS_FILTER = 'All Destinations';
+const PER_PERSON_BUDGET_FILTER = 'Up to ₹15,000/person';
 
 export default function ExplorePage() {
   const location = useLocation();
-  const storedPrefs = useMemo(() => {
-    try {
-      const raw = sessionStorage.getItem('tripzen_preferences');
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const [preferences, setPreferences] = useState(
-    location.state?.preferences || storedPrefs || null
-  );
+  const navigate = useNavigate();
+  const [preferences, setPreferences] = useState(location.state?.preferences || null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState('All Destinations');
+  const [activeFilter, setActiveFilter] = useState(ALL_DESTINATIONS_FILTER);
   const [recommendations, setRecommendations] = useState([]);
-  const [loading, setLoading] = useState(Boolean(location.state?.preferences || storedPrefs));
+  const [loading, setLoading] = useState(Boolean(location.state?.preferences));
   const [error, setError] = useState('');
   const [retryCount, setRetryCount] = useState(0);
 
@@ -81,7 +67,11 @@ export default function ExplorePage() {
         if (!Array.isArray(data.destinations)) {
           throw new Error('TripZen API did not return a destination list. Please retry.');
         }
-        if (!data.destinations.every((item) => item && typeof item.name === 'string')) {
+        if (
+          !data.destinations.every(
+            (item) => item && typeof item.name === 'string' && item.name.trim()
+          )
+        ) {
           throw new Error('TripZen API returned an invalid destination. Please retry.');
         }
         if (active) setRecommendations(data.destinations);
@@ -99,28 +89,40 @@ export default function ExplorePage() {
   }, [preferences, retryCount]);
 
   const clearPreferences = () => {
-    sessionStorage.removeItem('tripzen_preferences');
-    sessionStorage.removeItem('tripzen_selected_destination');
     setPreferences(null);
     setRecommendations([]);
     setLoading(false);
     setError('');
+    setSearchQuery('');
+    setActiveFilter(ALL_DESTINATIONS_FILTER);
+    navigate('/explore', { replace: true, state: null });
   };
 
-  const enrichedDestinations = useMemo(() => {
-    const destinations = preferences
-      ? recommendations.map((recommendation) => {
+  const destinations = useMemo(() => {
+    if (preferences) {
+      const travellerCount = Number(preferences.numberOfTravellers) || 1;
+      return recommendations.map((recommendation) => {
           const knownImage = DESTINATIONS.find(
             (item) => item.name.toLowerCase() === recommendation.name.toLowerCase()
           )?.image;
           const highlights = Array.isArray(recommendation.highlights)
             ? recommendation.highlights.filter((item) => typeof item === 'string')
             : [];
+          const categories = Array.isArray(recommendation.categories)
+            ? [...new Set(
+                recommendation.categories
+                  .filter((item) => typeof item === 'string' && item.trim())
+                  .map((item) => item.trim())
+              )]
+            : [];
           const estimatedTotal =
             typeof recommendation.total_cost === 'number' &&
-            Number.isFinite(recommendation.total_cost)
+            Number.isFinite(recommendation.total_cost) &&
+            recommendation.total_cost >= 0
               ? recommendation.total_cost
               : null;
+          const perPersonBudgetLimit =
+            estimatedTotal === null ? null : estimatedTotal / travellerCount;
           return {
             ...recommendation,
             id: slugify(recommendation.name),
@@ -132,24 +134,53 @@ export default function ExplorePage() {
                 ? `Estimated one-way travel time: ${recommendation.travel_time_hours_one_way} hours.`
                 : 'AI-generated travel recommendation.'),
             whyRecommended: recommendation.reason || 'No explanation was provided.',
-            categories: preferences.interests || [],
+            categories,
             duration: `${preferences.tripDays} ${preferences.tripDays === 1 ? 'Day' : 'Days'}`,
             bestSeason: `Travel dates ${preferences.startDate} – ${preferences.endDate}`,
             estimatedBudget: {
               display: estimatedTotal === null ? 'Unavailable' : formatINR(estimatedTotal),
             },
             totalCost: estimatedTotal,
+            perPersonCost: perPersonBudgetLimit,
+            budgetFilterValue: perPersonBudgetLimit,
+            travellerCount,
             isAiRecommendation: true,
           };
-        })
-      : DESTINATIONS.map((destination) => ({
+        });
+    }
+
+    return DESTINATIONS.map((destination) => ({
           ...destination,
-          matchScore: scoreDestinationMatch(destination, preferences),
+          categories: Array.isArray(destination.categories) ? destination.categories : [],
+          budgetFilterValue:
+            Number.isFinite(destination.estimatedBudget?.max)
+              ? destination.estimatedBudget.max
+              : null,
           isAiRecommendation: false,
         }));
+  }, [preferences, recommendations]);
 
-    return destinations
-      .filter((dest) => {
+  const availableFilters = useMemo(() => {
+    const categories = [
+      ...new Set(destinations.flatMap((destination) => destination.categories)),
+    ].sort((first, second) => first.localeCompare(second));
+    const filters = [ALL_DESTINATIONS_FILTER, ...categories];
+    const hasComparableBudgets =
+      destinations.length > 0 &&
+      destinations.every((destination) =>
+        Number.isFinite(destination.budgetFilterValue)
+      );
+    if (hasComparableBudgets) filters.push(PER_PERSON_BUDGET_FILTER);
+    return filters;
+  }, [destinations]);
+
+  const effectiveFilter = availableFilters.includes(activeFilter)
+    ? activeFilter
+    : ALL_DESTINATIONS_FILTER;
+
+  const enrichedDestinations = useMemo(
+    () =>
+      destinations.filter((dest) => {
         const q = searchQuery.trim().toLowerCase();
         const matchesSearch =
           !q ||
@@ -159,15 +190,17 @@ export default function ExplorePage() {
 
         if (!matchesSearch) return false;
 
-        if (activeFilter === 'All Destinations') return true;
-        if (activeFilter === 'Under ₹15,000') {
-          return dest.isAiRecommendation
-            ? typeof dest.totalCost === 'number' && dest.totalCost <= 15000
-            : dest.estimatedBudget.min <= 15000;
+        if (effectiveFilter === ALL_DESTINATIONS_FILTER) return true;
+        if (effectiveFilter === PER_PERSON_BUDGET_FILTER) {
+          return (
+            Number.isFinite(dest.budgetFilterValue) &&
+            dest.budgetFilterValue <= 15000
+          );
         }
-        return dest.categories.includes(activeFilter);
-      });
-  }, [preferences, recommendations, searchQuery, activeFilter]);
+        return dest.categories.includes(effectiveFilter);
+      }),
+    [destinations, searchQuery, effectiveFilter]
+  );
 
   return (
     <div className="pt-20 bg-[#F4F8FC] min-h-screen animate-page-enter">
@@ -178,7 +211,9 @@ export default function ExplorePage() {
             <div className="space-y-2.5 max-w-2xl">
               <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-semibold uppercase tracking-wider">
                 <Sparkles className="w-3.5 h-3.5" />
-                Destination Discovery
+                {preferences
+                  ? 'AI-personalized recommendations'
+                  : 'Curated destination browsing'}
               </span>
               <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#0B1F3A] tracking-tight">
                 {preferences
@@ -186,8 +221,9 @@ export default function ExplorePage() {
                   : 'Curated places across India'}
               </h1>
               <p className="text-slate-600 text-base sm:text-lg">
-                Explore handpicked hill stations, ancient ruins, and lakeside sanctuaries with transparent
-                budgets and living itineraries.
+                {preferences
+                  ? 'Recommendations are generated from your planner preferences. Locations and costs are estimates unless explicitly verified.'
+                  : 'Browse TripZen’s curated destination guides. Start the planner when you want AI-powered recommendations.'}
               </p>
             </div>
 
@@ -210,7 +246,7 @@ export default function ExplorePage() {
               <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200 font-semibold">
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  Personalized Ranking Active
+                  AI recommendations active
                 </span>
                 <span className="text-slate-200">
                   From <strong className="text-white">{preferences.origin}</strong>
@@ -236,6 +272,7 @@ export default function ExplorePage() {
               <div className="flex items-center gap-3 shrink-0">
                 <Link
                   to="/planner"
+                  state={{ prefill: preferences }}
                   className="text-xs font-semibold text-sky-300 hover:text-white underline underline-offset-4 transition-colors"
                 >
                   Edit Preferences
@@ -253,22 +290,24 @@ export default function ExplorePage() {
           )}
 
           {/* Filter Pills */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {FILTER_TABS.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveFilter(tab)}
-                className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                  activeFilter === tab
-                    ? 'bg-[#0B1F3A] text-white shadow-sm'
-                    : 'bg-[#F4F8FC] text-slate-600 hover:bg-sky-50 hover:text-sky-700 border border-slate-200/80'
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
+          {availableFilters.length > 1 && !loading && !error && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {availableFilters.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveFilter(tab)}
+                  className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    effectiveFilter === tab
+                      ? 'bg-[#0B1F3A] text-white shadow-sm'
+                      : 'bg-[#F4F8FC] text-slate-600 hover:bg-sky-50 hover:text-sky-700 border border-slate-200/80'
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -278,9 +317,15 @@ export default function ExplorePage() {
           <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 space-y-3">
             <LoaderCircle className="w-8 h-8 text-sky-500 animate-spin mx-auto" />
             <p className="font-display text-lg font-bold text-[#0B1F3A]">
-              Finding destinations for your trip…
+              {preferences
+                ? 'Finding destinations for your trip…'
+                : 'Loading curated destination guides…'}
             </p>
-            <p className="text-sm text-slate-500">Recommendations are generated by TripZen AI.</p>
+            <p className="text-sm text-slate-500">
+              {preferences
+                ? 'Recommendations are generated by TripZen AI.'
+                : 'These guides are local curated content, not live recommendations.'}
+            </p>
           </div>
         ) : error ? (
           <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border border-rose-200 space-y-4">
@@ -341,23 +386,10 @@ export default function ExplorePage() {
                   <div className="absolute inset-0 bg-gradient-to-t from-[#071426]/70 via-transparent to-transparent lg:bg-gradient-to-r lg:from-transparent lg:to-[#071426]/10" />
 
                   <div className="absolute top-4 left-4 flex flex-wrap gap-2">
-                    {dest.isAiRecommendation ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-xs font-bold text-[#0B1F3A] shadow-sm">
-                        <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-                        AI Recommendation
-                      </span>
-                    ) : (
-                      <>
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-xs font-bold text-[#0B1F3A] shadow-sm">
-                          <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-                          {dest.matchScore}% Match
-                        </span>
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#0B1F3A]/80 backdrop-blur-md text-xs font-semibold text-white">
-                          <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                          {dest.rating}
-                        </span>
-                      </>
-                    )}
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-xs font-bold text-[#0B1F3A] shadow-sm">
+                      <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+                      {dest.isAiRecommendation ? 'AI recommendation' : 'Curated guide'}
+                    </span>
                   </div>
 
                   <div className="absolute bottom-4 left-4 lg:hidden">
@@ -409,16 +441,18 @@ export default function ExplorePage() {
                     )}
 
                     {/* Interest Tags */}
-                    <div className="flex flex-wrap gap-2">
-                      {dest.categories.map((cat) => (
-                        <span
-                          key={cat}
-                          className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium"
-                        >
-                          {cat}
-                        </span>
-                      ))}
-                    </div>
+                    {dest.categories.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {dest.categories.map((cat) => (
+                          <span
+                            key={cat}
+                            className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium"
+                          >
+                            {cat}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Card Footer: Budget & Explore CTA */}
@@ -429,16 +463,33 @@ export default function ExplorePage() {
                       </div>
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                          {dest.isAiRecommendation ? 'Estimated Group Cost' : 'Estimated Budget'}
+                          {dest.isAiRecommendation
+                            ? 'Estimated total group cost'
+                            : 'Estimated per-person budget'}
                         </p>
                         <p className="font-display text-lg font-extrabold text-[#0B1F3A]">
-                          {dest.estimatedBudget.display}
-                          {!dest.isAiRecommendation && (
-                            <span className="text-xs font-medium text-slate-500"> / person</span>
-                          )}
+                          {dest.isAiRecommendation
+                            ? dest.totalCost === null
+                              ? 'Not available'
+                              : formatINR(dest.totalCost)
+                            : dest.estimatedBudget.display}
                         </p>
                         {dest.isAiRecommendation && (
-                          <p className="text-[11px] text-slate-500">AI estimate · not a live quote</p>
+                          <>
+                            <p className="text-xs font-medium text-slate-600">
+                              {dest.perPersonCost === null
+                                ? 'Per-person estimate unavailable'
+                                : `${formatINR(dest.perPersonCost)} per person · ${dest.travellerCount} travellers`}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              AI estimate · not a live quote
+                            </p>
+                          </>
+                        )}
+                        {!dest.isAiRecommendation && (
+                          <p className="text-[11px] text-slate-500">
+                            Per-person estimate · not a live quote
+                          </p>
                         )}
                       </div>
                     </div>
@@ -446,14 +497,6 @@ export default function ExplorePage() {
                     <Link
                       to={`/itinerary/${dest.id}`}
                       state={{ preferences, selectedDestination: dest }}
-                      onClick={() => {
-                        if (dest.isAiRecommendation) {
-                          sessionStorage.setItem(
-                            'tripzen_selected_destination',
-                            JSON.stringify(dest)
-                          );
-                        }
-                      }}
                       className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#0B1F3A] hover:bg-sky-500 text-white font-semibold text-sm shadow-sm hover:shadow-md transition-all duration-300"
                     >
                       Explore Itinerary

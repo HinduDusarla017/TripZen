@@ -54,6 +54,9 @@ function apiRequest(preferences, destination) {
     activities_per_person_per_day: activitiesPerPersonPerDay,
     dietary_preference: 'any',
     include_weather: true,
+    ...(preferences.travelPreferences
+      ? { travel_preferences: preferences.travelPreferences }
+      : {}),
   };
 }
 
@@ -324,6 +327,7 @@ export default function GeneratedItineraryPage({ preferences, destination }) {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
           <Link
             to="/explore"
+            state={{ preferences }}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-200 hover:text-white"
           >
             <ArrowLeft className="w-4 h-4" />
