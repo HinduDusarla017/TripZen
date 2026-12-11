@@ -31,6 +31,12 @@ function toApiPreferences(preferences) {
     interests: preferences.interests,
     traveller_category: preferences.travellerType,
     number_of_travellers: numberOfTravellers,
+    ...(preferences.preferredDestination
+      ? { preferred_destination: preferences.preferredDestination }
+      : {}),
+    ...(preferences.customRequirements
+      ? { custom_requirements: preferences.customRequirements }
+      : {}),
     ...(preferences.travelPreferences
       ? { travel_preferences: preferences.travelPreferences }
       : {}),
@@ -267,6 +273,14 @@ export default function ExplorePage() {
                   {preferences.numberOfTravellers || 1} travellers ·{' '}
                   <strong className="text-white">{preferences.travellerType}</strong>
                 </span>
+                {preferences.preferredDestination && (
+                  <>
+                    <span className="text-slate-400">·</span>
+                    <span className="text-slate-200">
+                      Looking for <strong className="text-white">{preferences.preferredDestination}</strong>
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="flex items-center gap-3 shrink-0">

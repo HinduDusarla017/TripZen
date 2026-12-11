@@ -27,7 +27,9 @@ Required JSON fields:
   "end_date": "2027-01-12",
   "interests": ["Mountains & Valleys", "Coffee & Nature"],
   "traveller_category": "Families",
-  "number_of_travellers": 4
+  "number_of_travellers": 4,
+  "preferred_destination": "Coorg",
+  "custom_requirements": "A relaxed pace with short walks and vegetarian meals."
 }
 ```
 
@@ -54,6 +56,11 @@ The same optional object is accepted by `/api/itinerary`. Its values are
 restricted to the questionnaire options. Explicit trip interests, traveller
 category, dates, group size, and budget take priority over conflicting profile
 hints. Requests without this object remain compatible with existing clients.
+`preferred_destination` and `custom_requirements` are also optional; custom
+requirements are limited to 1,000 characters. These preferences are considered
+for both discovery and itineraries across traveller categories, while explicit
+trip details, safety rules, and the selected itinerary destination remain
+authoritative.
 
 Successful responses retain the orchestrator envelope:
 
@@ -75,7 +82,9 @@ Uses the common fields above, plus:
   "distance_km": 570,
   "activities_per_person_per_day": 250,
   "dietary_preference": "vegetarian",
-  "include_weather": false
+  "include_weather": false,
+  "preferred_destination": "Coorg",
+  "custom_requirements": "Quiet mornings, short walks, and vegetarian meals."
 }
 ```
 

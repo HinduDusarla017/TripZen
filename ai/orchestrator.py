@@ -36,6 +36,8 @@ def plan_trip(user_data):
             "start_date": user_data.get("start_date"),
             "end_date": user_data.get("end_date"),
             "weather": user_data.get("weather"),
+            "preferred_destination": user_data.get("preferred_destination"),
+            "custom_requirements": user_data.get("custom_requirements"),
             "travel_preferences": user_data.get("travel_preferences"),
         }
 

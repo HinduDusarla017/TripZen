@@ -23,8 +23,10 @@ import {
   HeartHandshake,
   Check,
   Clock,
+  Search,
 } from 'lucide-react';
 import {
+  DESTINATIONS,
   POPULAR_ORIGIN_CITIES,
   TRAVELLER_CATEGORIES,
   formatINR,
@@ -94,6 +96,12 @@ export default function TripPlannerPage() {
 
   const todayStr = TODAY_STR;
   const [origin, setOrigin] = useState(() => prefill?.origin || 'Hyderabad');
+  const [preferredDestination, setPreferredDestination] = useState(
+    () => prefill?.preferredDestination || ''
+  );
+  const [customRequirements, setCustomRequirements] = useState(
+    () => prefill?.customRequirements || ''
+  );
   const [budget, setBudget] = useState(() => {
     const hasBudgetPrefill =
       prefill?.budget !== undefined &&
@@ -192,6 +200,8 @@ export default function TripPlannerPage() {
       tripDays: inclusiveDays,
       interests,
       travellerType,
+      preferredDestination: preferredDestination.trim(),
+      customRequirements: customRequirements.trim(),
       travelPreferences: getTravelPreferencesForRequest(travelDNA),
     };
     navigate('/explore', { state: { preferences } });
@@ -318,6 +328,36 @@ export default function TripPlannerPage() {
                       className="w-full px-4 py-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[#0B1F3A] font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition-all"
                     />
                   </div>
+                </div>
+                <div className="space-y-2 border-t border-slate-100 pt-6">
+                  <label
+                    htmlFor="preferred-destination"
+                    className="flex items-center gap-2 font-display text-lg font-bold text-[#0B1F3A]"
+                  >
+                    <span className="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
+                      <Search className="w-4 h-4" />
+                    </span>
+                    Search for a destination (optional)
+                  </label>
+                  <p className="text-sm text-slate-500">
+                    Pick a place to guide recommendations, or type another destination.
+                  </p>
+                  <input
+                    id="preferred-destination"
+                    name="preferred-destination"
+                    type="search"
+                    list="tripzen-destination-suggestions"
+                    value={preferredDestination}
+                    onChange={(event) => setPreferredDestination(event.target.value)}
+                    maxLength={120}
+                    placeholder="Search destinations, e.g. Coorg"
+                    className="w-full px-4 py-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[#0B1F3A] font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition-all"
+                  />
+                  <datalist id="tripzen-destination-suggestions">
+                    {DESTINATIONS.map((destination) => (
+                      <option key={destination.id} value={destination.name} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
             </div>
@@ -479,6 +519,34 @@ export default function TripPlannerPage() {
                 );
               })}
             </div>
+          </div>
+
+          {/* Optional custom journey preferences */}
+          <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-[0_12px_36px_-15px_rgba(11,31,58,0.1)] border border-slate-200/80 space-y-4">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#0B1F3A]">
+                Customize your journey
+              </h2>
+              <p className="text-sm text-slate-500 mt-1">
+                Share anything that would make this trip feel right for your group. These preferences complement your selected traveller type.
+              </p>
+            </div>
+            <label htmlFor="custom-requirements" className="sr-only">
+              Custom journey requirements
+            </label>
+            <textarea
+              id="custom-requirements"
+              name="custom-requirements"
+              value={customRequirements}
+              onChange={(event) => setCustomRequirements(event.target.value)}
+              maxLength={1000}
+              rows={4}
+              placeholder="For example: a relaxed pace with short walks, vegetarian food options, and a quiet place to stay."
+              className="w-full resize-y rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-3 text-sm text-[#0B1F3A] placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+            />
+            <p className="text-right text-xs text-slate-400">
+              {customRequirements.length}/1000
+            </p>
           </div>
 
           {/* Card 4: Traveller Category */}

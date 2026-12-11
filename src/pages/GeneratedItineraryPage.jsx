@@ -54,6 +54,12 @@ function apiRequest(preferences, destination) {
     activities_per_person_per_day: activitiesPerPersonPerDay,
     dietary_preference: 'any',
     include_weather: true,
+    ...(preferences.preferredDestination
+      ? { preferred_destination: preferences.preferredDestination }
+      : {}),
+    ...(preferences.customRequirements
+      ? { custom_requirements: preferences.customRequirements }
+      : {}),
     ...(preferences.travelPreferences
       ? { travel_preferences: preferences.travelPreferences }
       : {}),

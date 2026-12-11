@@ -58,6 +58,8 @@ def _itinerary_request() -> dict[str, object]:
         "activities_per_person_per_day": 250,
         "dietary_preference": " vegetarian ",
         "include_weather": False,
+        "preferred_destination": " Ooty ",
+        "custom_requirements": " Quiet mornings and short walks ",
     }
 
 
@@ -154,6 +156,38 @@ def test_destination_discovery_forwards_validated_travel_preferences() -> None:
 
     assert response.status_code == 200
     assert plan_trip.call_args.args[0]["travel_preferences"] == _travel_preferences()
+
+
+def test_destination_discovery_forwards_custom_trip_preferences() -> None:
+    request = {
+        **_destination_request(),
+        "preferred_destination": " Coorg ",
+        "custom_requirements": "  A relaxed pace and vegetarian meals.  ",
+    }
+    result = {
+        "status": "success",
+        "mode": "destination_discovery",
+        "source": "gemini",
+        "data": {"destinations": []},
+    }
+    with patch("backend.main.plan_trip", return_value=result) as plan_trip:
+        response = client.post("/api/destinations", json=request)
+
+    assert response.status_code == 200
+    mapped = plan_trip.call_args.args[0]
+    assert mapped["preferred_destination"] == "Coorg"
+    assert mapped["custom_requirements"] == "A relaxed pace and vegetarian meals."
+
+
+def test_custom_requirements_length_is_bounded() -> None:
+    request = {
+        **_destination_request(),
+        "custom_requirements": "x" * 1001,
+    }
+    response = client.post("/api/destinations", json=request)
+
+    assert response.status_code == 422
+    assert "custom_requirements" in str(response.json()["errors"])
 
 
 def test_itinerary_maps_m3_fields_and_preserves_orchestrator_response() -> None:

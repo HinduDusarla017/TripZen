@@ -94,6 +94,8 @@ class TripRequest(BaseModel):
     interests: list[str] = Field(min_length=1, max_length=12)
     traveller_category: str = Field(max_length=40)
     number_of_travellers: int = Field(strict=True, gt=0, le=50)
+    preferred_destination: str | None = Field(default=None, max_length=120)
+    custom_requirements: str | None = Field(default=None, max_length=1000)
     travel_preferences: TravelPreferences | None = None
 
     @field_validator("starting_location")
@@ -127,6 +129,14 @@ class TripRequest(BaseModel):
         if category is None:
             raise ValueError("traveller_category is not supported")
         return category
+
+    @field_validator("preferred_destination", "custom_requirements")
+    @classmethod
+    def normalize_optional_preferences(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
 
     @field_validator("start_date")
     @classmethod

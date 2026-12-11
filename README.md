@@ -19,6 +19,8 @@ itinerary with group-level estimates and clearly marked uncertainty.
 
 - Destination discovery personalized by origin, dates, interests, and
   traveller category.
+- Optional destination search and custom journey requirements to tailor
+  recommendations and itineraries across traveller categories.
 - Per-person budget input with the corresponding total group budget.
 - AI-generated, day-wise itineraries with travel tips and availability checks.
 - M3 transport, accommodation, food, and budget-optimization estimates.
@@ -173,11 +175,13 @@ public launch, and do not treat frontend sign-in as backend access control.
 - `POST /api/destinations` — requires `starting_location`, total group
   `budget` in INR, `start_date`, `end_date`, non-empty `interests`,
   `traveller_category`, and `number_of_travellers`. Optional `days` must match
-  the inclusive date duration.
+  the inclusive date duration. Optional `preferred_destination` and
+  `custom_requirements` tailor the recommendations and itinerary.
 - `POST /api/itinerary` — accepts the common fields plus `destination`,
   optional caller-supplied `distance_km` and
   `activities_per_person_per_day`, `dietary_preference`, and
-  `include_weather`.
+  `include_weather`. Both generation endpoints accept optional
+  `preferred_destination` and `custom_requirements` preferences.
 
 The generation endpoints allow 10 requests per client IP per rolling minute.
 Excess calls receive HTTP `429` and a `Retry-After` header. The limiter is

@@ -195,6 +195,8 @@ def _orchestrator_input(request: TripRequest) -> dict[str, Any]:
         "end_date": request.end_date.isoformat(),
         "weather": None,
         "number_of_travellers": request.number_of_travellers,
+        "preferred_destination": request.preferred_destination,
+        "custom_requirements": request.custom_requirements,
         "travel_preferences": (
             request.travel_preferences.model_dump()
             if request.travel_preferences
