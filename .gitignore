@@ -7,10 +7,32 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
+# JavaScript dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+build/
+coverage/
 *.local
+
+# Python environments, caches, and build output
+.venv/
+venv/
+env/
+ENV/
+.tox/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.py[cod]
+*.egg-info/
+pip-wheel-metadata/
+
+# Local environment files. Keep only the credential-free example templates.
+.env
+.env.*
+!.env.example
 
 # Editor directories and files
 .vscode/*
@@ -22,12 +44,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-.venv/
-venv/
-__pycache__/
-*.pyc
-.env
-.env.*
-!.env.example
-node_modules/
-dist/
