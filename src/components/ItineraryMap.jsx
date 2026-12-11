@@ -1,6 +1,19 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => {
+    const entities = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    };
+    return entities[character];
+  });
+}
+
 export default function ItineraryMap({
   destinationName,
   center,
@@ -85,9 +98,9 @@ export default function ItineraryMap({
       const marker = L.marker(stop.coords, { icon }).addTo(group);
       marker.bindPopup(
         `<div style="font-family: Inter, sans-serif; min-width: 170px;">
-          <p style="font-size: 11px; font-weight: 700; color: #0EA5E9; margin: 0 0 2px 0;">${stop.time}</p>
-          <p style="font-size: 13px; font-weight: 700; color: #0B1F3A; margin: 0 0 4px 0;">${stop.title}</p>
-          <p style="font-size: 11px; color: #475569; margin: 0;">${stop.type} · ${stop.duration}</p>
+          <p style="font-size: 11px; font-weight: 700; color: #0EA5E9; margin: 0 0 2px 0;">${escapeHtml(stop.time)}</p>
+          <p style="font-size: 13px; font-weight: 700; color: #0B1F3A; margin: 0 0 4px 0;">${escapeHtml(stop.title)}</p>
+          <p style="font-size: 11px; color: #475569; margin: 0;">${escapeHtml(stop.type)} · ${escapeHtml(stop.duration)}</p>
         </div>`
       );
 
@@ -120,7 +133,7 @@ export default function ItineraryMap({
     <div className="relative w-full h-[360px] sm:h-[420px] rounded-2xl overflow-hidden border border-slate-200/90 shadow-inner bg-slate-100">
       <div ref={containerRef} className="w-full h-full" />
       <div className="absolute bottom-3 left-3 z-[20] px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md shadow-sm border border-slate-200/80 text-[11px] font-semibold text-[#0B1F3A]">
-        {destinationName} · OpenStreetMap Route
+        {destinationName} · OpenStreetMap waypoints
       </div>
     </div>
   );

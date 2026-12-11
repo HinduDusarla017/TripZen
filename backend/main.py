@@ -39,6 +39,7 @@ DEFAULT_FRONTEND_ORIGINS = (
 GENERATION_REQUESTS_PER_MINUTE = 10
 GENERATION_RATE_WINDOW_SECONDS = 60
 MAX_RATE_LIMIT_CLIENTS = 10_000
+MAX_REQUEST_BODY_BYTES = 32 * 1024
 _rate_limit_buckets: OrderedDict[str, deque[float]] = OrderedDict()
 _rate_limit_lock = Lock()
 
@@ -91,6 +92,54 @@ def _frontend_origins() -> list[str]:
     )
 
 
+class RequestBodyTooLarge(Exception):
+    """Raised when an incoming HTTP body exceeds the configured request limit."""
+
+
+class RequestSizeLimitMiddleware:
+    def __init__(self, app: Any, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
+            await self.app(scope, receive, send)
+            return
+
+        headers = dict(scope.get("headers", []))
+        content_length = headers.get(b"content-length")
+        if content_length:
+            try:
+                if int(content_length) > self.max_bytes:
+                    await self._reject(scope, receive, send)
+                    return
+            except ValueError:
+                pass
+
+        received_bytes = 0
+
+        async def receive_with_limit() -> dict[str, Any]:
+            nonlocal received_bytes
+            message = await receive()
+            if message["type"] == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > self.max_bytes:
+                    raise RequestBodyTooLarge
+            return message
+
+        try:
+            await self.app(scope, receive_with_limit, send)
+        except RequestBodyTooLarge:
+            await self._reject(scope, receive, send)
+
+    async def _reject(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        response = JSONResponse(
+            status_code=413,
+            content={"detail": "Request body exceeds the 32 KiB limit."},
+        )
+        await response(scope, receive, send)
+
+
 app = FastAPI(title="TripZen API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
@@ -99,6 +148,22 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Authorization"],
 )
+app.add_middleware(
+    RequestSizeLimitMiddleware,
+    max_bytes=MAX_REQUEST_BODY_BYTES,
+)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next: Any) -> Any:
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = (
+        "camera=(), geolocation=(), microphone=()"
+    )
+    return response
 
 
 @app.exception_handler(RequestValidationError)
@@ -130,6 +195,11 @@ def _orchestrator_input(request: TripRequest) -> dict[str, Any]:
         "end_date": request.end_date.isoformat(),
         "weather": None,
         "number_of_travellers": request.number_of_travellers,
+        "travel_preferences": (
+            request.travel_preferences.model_dump()
+            if request.travel_preferences
+            else None
+        ),
     }
 
 

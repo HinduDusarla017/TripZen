@@ -14,7 +14,6 @@ import {
   Sparkles,
   ArrowLeft,
   CheckCircle2,
-  Bookmark,
   Navigation,
   Info,
   AlertCircle,
@@ -22,29 +21,19 @@ import {
 import { DESTINATIONS, formatINR } from '../data/destinations';
 import ItineraryMap from '../components/ItineraryMap';
 import GeneratedItineraryPage from './GeneratedItineraryPage';
+import NotFoundPage from './NotFoundPage';
 
 const REFERENCE_NOW = Date.now();
 
 export default function ItineraryPage() {
   const { id } = useParams();
   const location = useLocation();
-  const storedState = useMemo(() => {
-    try {
-      return {
-        preferences: JSON.parse(sessionStorage.getItem('tripzen_preferences') || 'null'),
-        destination: JSON.parse(
-          sessionStorage.getItem('tripzen_selected_destination') || 'null'
-        ),
-      };
-    } catch {
-      return { preferences: null, destination: null };
-    }
-  }, []);
-  const preferences = location.state?.preferences || storedState.preferences;
-  const selectedDestination =
-    location.state?.selectedDestination || storedState.destination;
+  const preferences = location.state?.preferences || null;
+  const selectedDestination = location.state?.selectedDestination || null;
   const destination = useMemo(() => {
-    return DESTINATIONS.find((d) => d.id === id) || DESTINATIONS[0];
+    return id
+      ? DESTINATIONS.find((item) => item.id === id) || null
+      : DESTINATIONS[0];
   }, [id]);
 
   const selectedSlug = selectedDestination?.name
@@ -61,6 +50,15 @@ export default function ItineraryPage() {
     );
   }
 
+  if (!destination) {
+    return (
+      <NotFoundPage
+        title="Destination not found"
+        message="That itinerary is not available. Browse the curated destinations or start a new AI trip plan."
+      />
+    );
+  }
+
   return <ItineraryContent key={destination.id} destination={destination} />;
 }
 
@@ -68,16 +66,7 @@ function ItineraryContent({ destination }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const storedPrefs = useMemo(() => {
-    try {
-      const raw = sessionStorage.getItem('tripzen_preferences');
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const preferences = location.state?.preferences || storedPrefs || null;
+  const preferences = location.state?.preferences || null;
 
   const isTripFarOut = useMemo(() => {
     if (!preferences?.startDate) return false;
@@ -89,8 +78,6 @@ function ItineraryContent({ destination }) {
   const [selectedDay, setSelectedDay] = useState(1);
   const [activeStopTitle, setActiveStopTitle] = useState(null);
   const [weatherMode, setWeatherMode] = useState(isTripFarOut ? 'pending' : 'current');
-  const [saved, setSaved] = useState(false);
-
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
@@ -171,20 +158,9 @@ function ItineraryContent({ destination }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setSaved((s) => !s)}
-                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-all cursor-pointer ${
-                  saved
-                    ? 'bg-emerald-500 text-white shadow-lg'
-                    : 'bg-white text-[#0B1F3A] hover:bg-sky-50 shadow-md'
-                }`}
-              >
-                <Bookmark className={`w-4 h-4 ${saved ? 'fill-white' : ''}`} />
-                {saved ? 'Saved to TripZen' : 'Save Itinerary'}
-              </button>
               <Link
                 to="/planner"
+                state={{ prefill: preferences || undefined }}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 text-white text-sm font-semibold transition-all"
               >
                 Customize Preferences
@@ -435,10 +411,10 @@ function ItineraryContent({ destination }) {
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-display text-lg font-bold text-[#0B1F3A]">
-                    Interactive Route Map
+                    Curated Waypoint Map
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Day {currentDayPlan.day} · {currentDayPlan.stops.length} mapped waypoints
+                    Day {currentDayPlan.day} · {currentDayPlan.stops.length} waypoints · visual lines, not road directions
                   </p>
                 </div>
                 {activeStopTitle && (

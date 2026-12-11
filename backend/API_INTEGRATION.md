@@ -32,10 +32,28 @@ Required JSON fields:
 ```
 
 `days` is optional; when provided, it must equal the inclusive date duration.
+`start_date` must be today or later, and `end_date` must be on or after it.
 `traveller_category` accepts `Solo`, `Students`, `Families`, `Senior
 Travellers`, and M3's `group`, `business`, and `budget` categories. Values are
 normalized to M3's lowercase singular labels. The API omits `destination` from
 the orchestrator input, selecting its `destination_discovery` mode.
+
+An optional `travel_preferences` object may carry validated Travel DNA hints:
+
+```json
+{
+  "destination_interests": ["Beaches", "Hidden Gems"],
+  "travel_personality": ["Food Explorer"],
+  "travel_companions": ["Friends"],
+  "budget_style": "Balanced",
+  "travel_pace": "Slow and Peaceful"
+}
+```
+
+The same optional object is accepted by `/api/itinerary`. Its values are
+restricted to the questionnaire options. Explicit trip interests, traveller
+category, dates, group size, and budget take priority over conflicting profile
+hints. Requests without this object remain compatible with existing clients.
 
 Successful responses retain the orchestrator envelope:
 
@@ -89,7 +107,8 @@ verified route availability, fares, or verified AI-generated locations.
 per client IP in a rolling 60-second window. Requests over the limit receive
 HTTP `429` with a `Retry-After` header. The limit is held in process memory;
 deployments with multiple workers or replicas should also enforce a shared
-limit at the gateway or load balancer.
+limit at the gateway or load balancer. Request bodies are limited to 32 KiB;
+the API also bounds text fields and preference-list sizes.
 
 ### Errors
 
@@ -118,6 +137,11 @@ Copy `backend\.env.example` to `backend\.env` and set
 `gemini-3.5-flash-lite`. `FRONTEND_ORIGINS` is a comma-separated list of extra
 deployed frontend origins; localhost Vite origins on port 5173 are always
 allowed.
+
+For production, set `FRONTEND_ORIGINS` to the exact deployed frontend origins.
+See the repository README for Vercel and Render configuration, Firebase
+authorized domains, and the current limitation that Firebase tokens are not
+verified by this API.
 
 Start the API from the repository root:
 

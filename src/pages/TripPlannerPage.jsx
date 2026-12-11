@@ -11,12 +11,15 @@ import {
   Coffee,
   Camera,
   Car,
+  Building2,
+  Gem,
   Heart,
   Compass,
   Utensils,
   User,
   GraduationCap,
   Users,
+  Waves,
   HeartHandshake,
   Check,
   Clock,
@@ -26,6 +29,11 @@ import {
   TRAVELLER_CATEGORIES,
   formatINR,
 } from '../data/destinations';
+import { useAuth } from '../auth/AuthContext';
+import {
+  getPlannerDefaultsFromTravelDNA,
+  getTravelPreferencesForRequest,
+} from '../auth/travelDNA';
 
 const INTEREST_CARDS = [
   { id: 'Mountains & Valleys', icon: Mountain, desc: 'Misty peaks & viewpoints' },
@@ -36,6 +44,9 @@ const INTEREST_CARDS = [
   { id: 'Wellness & Calm', icon: Heart, desc: 'Slow mornings & lakes' },
   { id: 'Adventure', icon: Compass, desc: 'Treks, caves & coracles' },
   { id: 'Local Cuisine', icon: Utensils, desc: 'Authentic regional flavours' },
+  { id: 'Beaches & Coast', icon: Waves, desc: 'Coastal escapes & sea views' },
+  { id: 'City Escapes', icon: Building2, desc: 'Culture, food & city life' },
+  { id: 'Hidden Gems', icon: Gem, desc: 'Unexpected places to explore' },
 ];
 
 const TRAVELLER_ICONS = {
@@ -53,30 +64,84 @@ const BUDGET_PRESETS = [
 ];
 
 const TODAY_STR = new Date().toISOString().split('T')[0];
-const DEFAULT_START = new Date(Date.now() + 10 * 86400000).toISOString().split('T')[0];
-const DEFAULT_END = new Date(Date.now() + 12 * 86400000).toISOString().split('T')[0];
+const DAY_MS = 86400000;
+
+function isValidDateInput(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const timestamp = Date.parse(`${value}T00:00:00.000Z`);
+  return (
+    Number.isFinite(timestamp) &&
+    new Date(timestamp).toISOString().slice(0, 10) === value
+  );
+}
+
+function getInclusiveDays(startDate, endDate) {
+  if (!isValidDateInput(startDate) || !isValidDateInput(endDate)) return 0;
+  const difference =
+    (Date.parse(`${endDate}T00:00:00.000Z`) -
+      Date.parse(`${startDate}T00:00:00.000Z`)) /
+    DAY_MS;
+  return Number.isInteger(difference) && difference >= 0 ? difference + 1 : 0;
+}
 
 export default function TripPlannerPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const prefill = location.state?.prefill;
   const preselectedTraveller = location.state?.preselectedTraveller;
+  const { travelDNA } = useAuth();
+  const savedDefaults = getPlannerDefaultsFromTravelDNA(travelDNA);
 
   const todayStr = TODAY_STR;
-  const [origin, setOrigin] = useState('Hyderabad');
-  const [budget, setBudget] = useState(16000);
-  const [numberOfTravellers, setNumberOfTravellers] = useState(2);
-  const [startDate, setStartDate] = useState(DEFAULT_START);
-  const [endDate, setEndDate] = useState(DEFAULT_END);
-  const [interests, setInterests] = useState(['Mountains & Valleys', 'Coffee & Nature']);
-  const [travellerType, setTravellerType] = useState(preselectedTraveller || 'Families');
+  const [origin, setOrigin] = useState(() => prefill?.origin || 'Hyderabad');
+  const [budget, setBudget] = useState(() => {
+    const hasBudgetPrefill =
+      prefill?.budget !== undefined &&
+      Number.isFinite(Number(prefill.budget));
+    return hasBudgetPrefill
+      ? Number(prefill.budget)
+      : savedDefaults.budget ?? 16000;
+  });
+  const [numberOfTravellers, setNumberOfTravellers] = useState(() => {
+    const count = Number(prefill?.numberOfTravellers);
+    return Number.isInteger(count) && count > 0 && count <= 50 ? count : 2;
+  });
+  const [startDate, setStartDate] = useState(() =>
+    typeof prefill?.startDate === 'string' ? prefill.startDate : ''
+  );
+  const [endDate, setEndDate] = useState(() =>
+    typeof prefill?.endDate === 'string' ? prefill.endDate : ''
+  );
+  const [interests, setInterests] = useState(() => {
+    const suppliedInterests = Array.isArray(prefill?.interests)
+      ? prefill.interests.filter((interest) =>
+          INTEREST_CARDS.some((card) => card.id === interest)
+        )
+      : [];
+    return suppliedInterests.length
+      ? suppliedInterests
+      : savedDefaults.interests.length
+        ? savedDefaults.interests
+        : ['Mountains & Valleys', 'Coffee & Nature'];
+  });
+  const [travellerType, setTravellerType] = useState(() => {
+    const selected =
+      prefill?.travellerType ||
+      preselectedTraveller ||
+      savedDefaults.travellerType;
+    return TRAVELLER_CATEGORIES.some((category) => category.id === selected)
+      ? selected
+      : 'Families';
+  });
+  const [formError, setFormError] = useState('');
 
   const tripDays = useMemo(() => {
-    if (!startDate || !endDate) return 3;
-    const s = new Date(startDate);
-    const e = new Date(endDate);
-    const diff = Math.round((e - s) / 86400000) + 1;
-    return diff > 0 ? diff : 1;
+    return getInclusiveDays(startDate, endDate);
   }, [startDate, endDate]);
+  const estimatedGroupBudget =
+    Number.isInteger(Number(numberOfTravellers)) && Number(numberOfTravellers) > 0
+      ? Number(budget) * Number(numberOfTravellers)
+      : null;
 
   const toggleInterest = (id) => {
     setInterests((prev) =>
@@ -86,18 +151,49 @@ export default function TripPlannerPage() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const travellerCount = Number(numberOfTravellers);
+    const inclusiveDays = getInclusiveDays(startDate, endDate);
+    if (!origin.trim()) {
+      setFormError('Enter your starting location.');
+      return;
+    }
+    if (
+      !Number.isFinite(Number(budget)) ||
+      Number(budget) <= 0 ||
+      !Number.isInteger(travellerCount) ||
+      travellerCount < 1 ||
+      travellerCount > 50
+    ) {
+      setFormError('Enter a valid budget and a traveller count from 1 to 50.');
+      return;
+    }
+    if (
+      !isValidDateInput(startDate) ||
+      !isValidDateInput(endDate) ||
+      startDate < todayStr ||
+      inclusiveDays < 1
+    ) {
+      setFormError('Choose valid travel dates. The end date must be on or after the start date.');
+      return;
+    }
+    if (!interests.length || !TRAVELLER_CATEGORIES.some((item) => item.id === travellerType)) {
+      setFormError('Select at least one interest and a traveller category.');
+      return;
+    }
+
+    setFormError('');
     const preferences = {
-      origin: origin.trim() || 'Hyderabad',
+      origin: origin.trim(),
       budget: Number(budget),
-      totalBudget: Number(budget) * Number(numberOfTravellers),
-      numberOfTravellers: Number(numberOfTravellers),
+      totalBudget: Number(budget) * travellerCount,
+      numberOfTravellers: travellerCount,
       startDate,
       endDate,
-      tripDays,
+      tripDays: inclusiveDays,
       interests,
       travellerType,
+      travelPreferences: getTravelPreferencesForRequest(travelDNA),
     };
-    sessionStorage.setItem('tripzen_preferences', JSON.stringify(preferences));
     navigate('/explore', { state: { preferences } });
   };
 
@@ -122,7 +218,20 @@ export default function TripPlannerPage() {
 
       {/* Main Form Card */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6 pb-20 relative z-20">
-        <form onSubmit={handleSubmit} className="space-y-8">
+        <form
+          noValidate
+          onSubmit={handleSubmit}
+          onChange={() => setFormError('')}
+          className="space-y-8"
+        >
+          {formError && (
+            <p
+              role="alert"
+              className="rounded-2xl border border-rose-200 bg-white px-5 py-4 text-sm font-medium text-rose-700"
+            >
+              {formError}
+            </p>
+          )}
           {/* Card 1: Starting Location & Dates */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-[0_12px_36px_-15px_rgba(11,31,58,0.1)] border border-slate-200/80 space-y-7">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -174,7 +283,9 @@ export default function TripPlannerPage() {
                   </label>
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-semibold">
                     <Clock className="w-3.5 h-3.5" />
-                    {tripDays} {tripDays === 1 ? 'Day' : 'Days'}
+                    {tripDays
+                      ? `${tripDays} ${tripDays === 1 ? 'Day' : 'Days'}`
+                      : 'Choose dates'}
                   </span>
                 </div>
                 <p className="text-sm text-slate-500">
@@ -189,12 +300,7 @@ export default function TripPlannerPage() {
                       type="date"
                       value={startDate}
                       min={todayStr}
-                      onChange={(e) => {
-                        setStartDate(e.target.value);
-                        if (endDate && e.target.value > endDate) {
-                          setEndDate(e.target.value);
-                        }
-                      }}
+                      onChange={(e) => setStartDate(e.target.value)}
                       required
                       className="w-full px-4 py-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[#0B1F3A] font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition-all"
                     />
@@ -282,7 +388,11 @@ export default function TripPlannerPage() {
                   max="50"
                   step="1"
                   value={numberOfTravellers}
-                  onChange={(e) => setNumberOfTravellers(Math.max(1, Number(e.target.value) || 1))}
+                  onChange={(e) =>
+                    setNumberOfTravellers(
+                      e.target.value === '' ? '' : Number(e.target.value)
+                    )
+                  }
                   required
                   className="w-full px-4 py-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[#0B1F3A] font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition-all"
                 />
@@ -292,10 +402,14 @@ export default function TripPlannerPage() {
                   Estimated Total Group Budget
                 </p>
                 <p className="font-display text-xl font-extrabold text-[#0B1F3A] mt-1">
-                  {formatINR(Number(budget) * numberOfTravellers)}
+                  {estimatedGroupBudget === null
+                    ? '—'
+                    : formatINR(estimatedGroupBudget)}
                 </p>
                 <p className="text-xs text-slate-600 mt-1">
-                  {formatINR(budget)} per person × {numberOfTravellers} {numberOfTravellers === 1 ? 'traveller' : 'travellers'}
+                  {estimatedGroupBudget === null
+                    ? 'Enter a valid traveller count'
+                    : `${formatINR(budget)} per person × ${numberOfTravellers} ${numberOfTravellers === 1 ? 'traveller' : 'travellers'}`}
                 </p>
               </div>
             </div>
@@ -311,6 +425,11 @@ export default function TripPlannerPage() {
                 <p className="text-sm text-slate-500">
                   Select one or more travel interests to personalize recommendations.
                 </p>
+                {savedDefaults.interests.length > 0 && (
+                  <p className="mt-1 text-xs font-medium text-[#718064]">
+                    Suggested from your Travel DNA. Adjust freely for this trip.
+                  </p>
+                )}
               </div>
               <span className="text-xs font-semibold px-3 py-1 rounded-full bg-sky-50 text-sky-700">
                 {interests.length} selected
@@ -428,7 +547,7 @@ export default function TripPlannerPage() {
                 Ready for personalized discovery
               </p>
               <p className="font-display text-lg sm:text-xl font-bold">
-                From {origin || 'India'} · {formatINR(Number(budget) * numberOfTravellers)} group budget · {numberOfTravellers} travellers
+                From {origin || 'India'} · {estimatedGroupBudget === null ? 'Group budget not set' : `${formatINR(estimatedGroupBudget)} group budget`} · {numberOfTravellers} travellers
               </p>
             </div>
             <button

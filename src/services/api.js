@@ -1,14 +1,30 @@
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 ).replace(/\/+$/, '');
+const inFlightRequests = new Map();
 
-async function postJson(path, payload) {
+function postJson(path, payload) {
+  const body = JSON.stringify(payload);
+  const requestKey = `${path}:${body}`;
+  const existingRequest = inFlightRequests.get(requestKey);
+  if (existingRequest) return existingRequest;
+
+  const request = sendJson(path, body).finally(() => {
+    if (inFlightRequests.get(requestKey) === request) {
+      inFlightRequests.delete(requestKey);
+    }
+  });
+  inFlightRequests.set(requestKey, request);
+  return request;
+}
+
+async function sendJson(path, body) {
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body,
     });
   } catch {
     throw new Error(

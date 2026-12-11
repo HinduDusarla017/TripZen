@@ -35,7 +35,8 @@ def plan_trip(user_data):
             "traveller_category": user_data["traveller_category"],
             "start_date": user_data.get("start_date"),
             "end_date": user_data.get("end_date"),
-            "weather": user_data.get("weather")
+            "weather": user_data.get("weather"),
+            "travel_preferences": user_data.get("travel_preferences"),
         }
 
         budget = preferences["budget"]

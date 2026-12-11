@@ -3,9 +3,9 @@
 import math
 import re
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 
 _TRAVELLER_CATEGORIES = {
@@ -36,12 +36,52 @@ def _positive_number(value: Any, field_name: str, *, allow_zero: bool = False) -
     return float(value)
 
 
+class TravelPreferences(BaseModel):
+    """Validated, optional Travel DNA hints; explicit trip fields take priority."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    destination_interests: list[
+        Literal[
+            "Mountains",
+            "Beaches",
+            "Nature and Forests",
+            "Heritage and Culture",
+            "City Escapes",
+            "Hidden Gems",
+        ]
+    ] = Field(default_factory=list, max_length=6)
+    travel_personality: list[
+        Literal[
+            "Adventure Seeker",
+            "Peace and Relaxation",
+            "Food Explorer",
+            "Photography Lover",
+            "Spontaneous Explorer",
+            "Culture Enthusiast",
+        ]
+    ] = Field(default_factory=list, max_length=6)
+    travel_companions: list[
+        Literal["Solo", "Friends", "Partner", "Family", "Groups"]
+    ] = Field(default_factory=list, max_length=5)
+    budget_style: Literal[
+        "", "Budget Friendly", "Balanced", "Premium", "Flexible"
+    ] = ""
+    travel_pace: Literal[
+        "",
+        "Slow and Peaceful",
+        "Balanced Exploration",
+        "Packed with Activities",
+        "Surprise Me",
+    ] = ""
+
+
 class TripRequest(BaseModel):
     """Fields shared by destination discovery and itinerary generation."""
 
     model_config = ConfigDict(extra="forbid")
 
-    starting_location: str
+    starting_location: str = Field(max_length=120)
     budget: float = Field(description="Total group budget in INR; must be positive.")
     start_date: date
     end_date: date
@@ -51,9 +91,10 @@ class TripRequest(BaseModel):
         strict=True,
         description="Optional inclusive trip duration; must match the travel dates.",
     )
-    interests: list[str]
-    traveller_category: str
-    number_of_travellers: int = Field(strict=True, gt=0)
+    interests: list[str] = Field(min_length=1, max_length=12)
+    traveller_category: str = Field(max_length=40)
+    number_of_travellers: int = Field(strict=True, gt=0, le=50)
+    travel_preferences: TravelPreferences | None = None
 
     @field_validator("starting_location")
     @classmethod
@@ -74,6 +115,8 @@ class TripRequest(BaseModel):
         normalized = [value.strip() for value in values if value.strip()]
         if not normalized:
             raise ValueError("at least one non-empty interest is required")
+        if any(len(value) > 80 for value in normalized):
+            raise ValueError("each interest must be 80 characters or fewer")
         return normalized
 
     @field_validator("traveller_category")
@@ -85,14 +128,31 @@ class TripRequest(BaseModel):
             raise ValueError("traveller_category is not supported")
         return category
 
-    @model_validator(mode="after")
-    def validate_dates_and_duration(self) -> "TripRequest":
-        if self.end_date < self.start_date:
+    @field_validator("start_date")
+    @classmethod
+    def validate_start_date(cls, value: date) -> date:
+        if value < date.today():
+            raise ValueError("start_date must be today or later")
+        return value
+
+    @field_validator("end_date")
+    @classmethod
+    def validate_end_date(cls, value: date, info: ValidationInfo) -> date:
+        start_date = info.data.get("start_date")
+        if start_date is not None and value < start_date:
             raise ValueError("end_date must be on or after start_date")
-        inclusive_days = (self.end_date - self.start_date).days + 1
-        if self.days is not None and self.days != inclusive_days:
-            raise ValueError("days must match the inclusive travel date duration")
-        return self
+        return value
+
+    @field_validator("days")
+    @classmethod
+    def validate_duration(cls, value: int | None, info: ValidationInfo) -> int | None:
+        start_date = info.data.get("start_date")
+        end_date = info.data.get("end_date")
+        if value is not None and start_date is not None and end_date is not None:
+            inclusive_days = (end_date - start_date).days + 1
+            if value != inclusive_days:
+                raise ValueError("days must match the inclusive travel date duration")
+        return value
 
     @property
     def inclusive_days(self) -> int:
@@ -106,7 +166,7 @@ class DestinationRequest(TripRequest):
 class ItineraryRequest(TripRequest):
     """Request for an itinerary and optional M3 travel insights."""
 
-    destination: str
+    destination: str = Field(max_length=120)
     distance_km: float | None = Field(
         default=None,
         description="Caller-provided one-way route distance; not independently verified.",
@@ -115,7 +175,7 @@ class ItineraryRequest(TripRequest):
         default=None,
         description="Caller-provided activity budget in INR for M3 estimates.",
     )
-    dietary_preference: str = "any"
+    dietary_preference: str = Field(default="any", max_length=80)
     include_weather: bool = Field(default=True, strict=True)
 
     @field_validator("destination")

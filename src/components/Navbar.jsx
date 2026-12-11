@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Compass, Menu, X, ArrowRight } from 'lucide-react';
+import { Compass, Menu, X } from 'lucide-react';
+import ProfileDropdown from './ProfileDropdown';
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
@@ -16,7 +17,6 @@ export default function Navbar() {
   }, []);
 
   const useTransparent = isHome && !scrolled && !mobileOpen;
-
   const navItems = [
     { label: 'Home', to: '/' },
     { label: 'Explore', to: '/explore' },
@@ -33,7 +33,6 @@ export default function Navbar() {
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
-        {/* Brand Logo */}
         <Link to="/" className="flex items-center gap-2.5 group focus:outline-none">
           <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-300 ${
@@ -62,8 +61,7 @@ export default function Navbar() {
           </div>
         </Link>
 
-        {/* Desktop Links */}
-        <nav className="hidden md:flex items-center gap-1">
+        <nav aria-label="Main navigation" className="hidden md:flex items-center gap-1">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
@@ -75,8 +73,8 @@ export default function Navbar() {
                       ? 'bg-white/20 text-white backdrop-blur-sm'
                       : 'text-white/90 hover:text-white hover:bg-white/10'
                     : isActive
-                    ? 'bg-sky-50 text-sky-600 font-semibold'
-                    : 'text-slate-600 hover:text-[#0B1F3A] hover:bg-slate-100/80'
+                      ? 'bg-sky-50 text-sky-600 font-semibold'
+                      : 'text-slate-600 hover:text-[#0B1F3A] hover:bg-slate-100/80'
                 }`
               }
             >
@@ -85,26 +83,15 @@ export default function Navbar() {
           ))}
         </nav>
 
-        {/* Desktop CTA */}
-        <div className="hidden md:flex items-center gap-3">
-          <Link
-            to="/planner"
-            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-300 ${
-              useTransparent
-                ? 'bg-sky-500 hover:bg-sky-400 text-white shadow-lg shadow-sky-950/30'
-                : 'bg-[#0B1F3A] hover:bg-sky-500 text-white shadow-sm hover:shadow-md'
-            }`}
-          >
-            Get Started
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+        <div className="hidden md:flex items-center">
+          <ProfileDropdown />
         </div>
 
-        {/* Mobile Menu Toggle */}
         <button
           type="button"
-          onClick={() => setMobileOpen((prev) => !prev)}
+          onClick={() => setMobileOpen((previous) => !previous)}
           aria-label="Toggle navigation menu"
+          aria-expanded={mobileOpen}
           className={`md:hidden p-2 rounded-xl transition-colors ${
             useTransparent
               ? 'text-white hover:bg-white/15'
@@ -115,34 +102,28 @@ export default function Navbar() {
         </button>
       </div>
 
-      {/* Mobile Dropdown */}
       {mobileOpen && (
-        <div className="md:hidden bg-white border-t border-slate-100 shadow-xl px-4 pt-3 pb-6 space-y-1.5">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                `block px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-sky-50 text-sky-600 font-semibold'
-                    : 'text-slate-700 hover:bg-slate-50'
-                }`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-          <div className="pt-2">
-            <Link
-              to="/planner"
-              onClick={() => setMobileOpen(false)}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-sky-500 transition-colors"
-            >
-              Get Started
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+        <div className="md:hidden bg-white border-t border-slate-100 shadow-xl px-4 pt-3 pb-5 space-y-1.5">
+          <nav aria-label="Mobile navigation" className="space-y-1.5">
+            {navItems.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `block px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-sky-50 text-sky-600 font-semibold'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="border-t border-slate-100 pt-3">
+            <ProfileDropdown />
           </div>
         </div>
       )}
