@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 from .ai_engine import (
@@ -8,8 +9,13 @@ from .ai_engine import (
 from .cache import save_cache, load_cache
 from .budget_optimizer import optimize_budget
 
+from backend.m3_travel_tools.travel_insights import (
+    generate_travel_insights
+)
+
 
 def plan_trip(user_data):
+
     destination = user_data.get("destination")
 
     mode = (
@@ -29,49 +35,157 @@ def plan_trip(user_data):
             "weather": user_data.get("weather")
         }
 
-        if preferences["budget"] <= 0:
-            raise ValueError("Budget must be positive")
-
-        if preferences["days"] <= 0:
-            raise ValueError("Duration must be positive")
-
+        budget = preferences["budget"]
+        days = preferences["days"]
         start_date = preferences["start_date"]
         end_date = preferences["end_date"]
+
+        if budget <= 0 or days <= 0:
+            raise ValueError(
+                "Budget and duration must be positive"
+            )
 
         if start_date and end_date:
             start = date.fromisoformat(start_date)
             end = date.fromisoformat(end_date)
 
-            if end < start:
-                raise ValueError("Invalid travel dates")
-
-            actual_days = (end - start).days + 1
-
-            if actual_days != preferences["days"]:
+            if (end - start).days + 1 != days:
                 raise ValueError(
-                    "Travel dates do not match trip duration"
+                    "Travel dates do not match duration"
                 )
 
-        if destination:
-            result = generate_itinerary(
-                destination=destination,
-                **preferences
-            )
+        insights = None
+        integration_warning = None
 
-            if result["total_cost"] > preferences["budget"]:
+        if destination:
+
+            required = [
+                "distance_km",
+                "activities_per_person_per_day",
+                "number_of_travellers",
+                "start_date",
+                "end_date"
+            ]
+
+            missing = [
+                field for field in required
+                if user_data.get(field) is None
+            ]
+
+            if not missing:
                 try:
-                    result = optimize_budget(
-                        result,
-                        preferences["budget"]
+                    insights = generate_travel_insights(
+                        origin=preferences["starting_location"],
+                        destination=destination,
+                        distance_km=user_data["distance_km"],
+                        start_date=start_date,
+                        end_date=end_date,
+                        number_of_days=days,
+                        number_of_travellers=(
+                            user_data["number_of_travellers"]
+                        ),
+                        traveller_category=(
+                            preferences["traveller_category"].lower()
+                        ),
+                        total_budget=budget,
+                        activities_per_person_per_day=(
+                            user_data["activities_per_person_per_day"]
+                        ),
+                        dietary_preference=user_data.get(
+                            "dietary_preference", "any"
+                        ),
+                        accommodation_budget=user_data.get(
+                            "accommodation_budget"
+                        ),
+                        daily_food_budget_per_person=user_data.get(
+                            "daily_food_budget_per_person"
+                        ),
+                        include_weather=user_data.get(
+                            "include_weather", True
+                        )
                     )
+
+                    preferences["weather"] = insights["weather"]
 
                 except Exception:
-                    result["budget_optimized"] = False
-                    result["optimization_warning"] = (
-                        "Budget optimization unavailable."
+                    insights = None
+                    integration_warning = (
+                        "M3 tools unavailable. Using AI estimates."
                     )
+
             else:
-                result["budget_optimized"] = False
+                integration_warning = (
+                    "M3 inputs missing: " + ", ".join(missing)
+                )
+
+            itinerary_preferences = preferences.copy()
+
+            if insights:
+                itinerary_preferences["interests"] = (
+                    str(preferences["interests"])
+                    + "\nUse these selected travel options "
+                    + "and estimated expenses as planning constraints:\n"
+                    + json.dumps({
+                        "selected_options": insights[
+                            "budget_optimization"
+                        ]["selected_options_for_estimate"],
+                        "budget_estimate": insights[
+                            "budget_estimate"
+                        ],
+                        "number_of_travellers": user_data[
+                            "number_of_travellers"
+                        ]
+                    })
+                )
+
+            result = generate_itinerary(
+                destination=destination,
+                **itinerary_preferences
+            )
+
+            if insights:
+                estimate = insights["budget_estimate"]
+
+                result["ai_itinerary_estimated_cost"] = (
+                    result["total_cost"]
+                )
+
+                result["total_cost"] = (
+                    estimate["total_estimated_expenses"]
+                )
+
+                result["remaining_budget"] = (
+                    estimate["remaining_budget"]
+                )
+
+                result["within_budget"] = (
+                    estimate["is_within_budget"]
+                )
+
+                result["budget_optimized"] = insights[
+                    "budget_optimization"
+                ]["optimization_applied"]
+
+                result["travel_insights"] = insights
+                result["budget_source"] = "M3 estimated costs"
+                result["price_status"] = "Estimated"
+
+                result["cost_note"] = (
+                    "Final budget uses M3 calculations. "
+                    "Individual itinerary day costs are AI estimates."
+                )
+
+            else:
+                if result["total_cost"] > budget:
+                    try:
+                        result = optimize_budget(result, budget)
+                    except Exception:
+                        result["budget_optimized"] = False
+                else:
+                    result["budget_optimized"] = False
+
+                result["travel_insights"] = None
+                result["budget_source"] = "AI estimate"
 
         else:
             result = recommend_destinations(**preferences)
@@ -81,15 +195,23 @@ def plan_trip(user_data):
         result["weather_data"] = preferences["weather"]
         result["location_status"] = "unverified"
 
-        result["weather_status"] = (
-            "provided" if preferences["weather"]
-            else "unavailable"
-        )
+        if insights:
+            result["weather_status"] = insights[
+                "weather"
+            ]["data_status"]
+        else:
+            result["weather_status"] = (
+                "provided" if preferences["weather"]
+                else "unavailable"
+            )
+
+        if integration_warning:
+            result["integration_warning"] = integration_warning
 
         response = {
             "status": "success",
             "mode": mode,
-            "source": "gemini",
+            "source": "gemini+m3" if insights else "gemini",
             "data": result
         }
 
