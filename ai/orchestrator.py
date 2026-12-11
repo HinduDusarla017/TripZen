@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import date
 
 from .ai_engine import (
@@ -12,6 +13,8 @@ from .budget_optimizer import optimize_budget
 from backend.m3_travel_tools.travel_insights import (
     generate_travel_insights
 )
+
+logger = logging.getLogger(__name__)
 
 
 def plan_trip(user_data):
@@ -223,6 +226,7 @@ def plan_trip(user_data):
         return response
 
     except (KeyError, ValueError, TypeError) as error:
+        logger.exception("Trip planning input or response failed: mode=%s", mode)
         return {
             "status": "error",
             "mode": mode,
@@ -231,6 +235,7 @@ def plan_trip(user_data):
         }
 
     except Exception:
+        logger.exception("Trip planning failed unexpectedly: mode=%s", mode)
         try:
             cached = load_cache(user_data)
         except (OSError, ValueError):

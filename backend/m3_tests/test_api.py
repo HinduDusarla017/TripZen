@@ -1,0 +1,290 @@
+"""API contract tests with the existing orchestrator mocked."""
+
+import io
+import json
+import logging
+import urllib.error
+from datetime import date, timedelta
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ai.ai_engine import ask_gemini
+from backend.main import _rate_limit_buckets, _rate_limit_lock, app
+
+
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def clear_generation_rate_limits():
+    with _rate_limit_lock:
+        _rate_limit_buckets.clear()
+    yield
+    with _rate_limit_lock:
+        _rate_limit_buckets.clear()
+
+
+def _dates() -> tuple[str, str]:
+    start = date.today() + timedelta(days=30)
+    return start.isoformat(), (start + timedelta(days=2)).isoformat()
+
+
+def _destination_request() -> dict[str, object]:
+    start_date, end_date = _dates()
+    return {
+        "starting_location": " Hyderabad ",
+        "budget": 30000,
+        "start_date": start_date,
+        "end_date": end_date,
+        "days": 3,
+        "interests": [" Mountains & Valleys ", "Coffee & Nature"],
+        "traveller_category": "Families",
+        "number_of_travellers": 4,
+    }
+
+
+def _itinerary_request() -> dict[str, object]:
+    return {
+        **_destination_request(),
+        "destination": " Coorg ",
+        "distance_km": 570,
+        "activities_per_person_per_day": 250,
+        "dietary_preference": " vegetarian ",
+        "include_weather": False,
+    }
+
+
+def test_health_does_not_call_gemini() -> None:
+    with patch("backend.main.plan_trip") as plan_trip:
+        response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": "TripZen API"}
+    plan_trip.assert_not_called()
+
+
+def test_generation_endpoints_share_per_client_rate_limit() -> None:
+    result = {
+        "status": "success",
+        "mode": "destination_discovery",
+        "source": "gemini",
+        "data": {"destinations": []},
+    }
+    with patch("backend.main.GENERATION_REQUESTS_PER_MINUTE", 1):
+        with patch("backend.main.plan_trip", return_value=result) as plan_trip:
+            health_response = client.get("/api/health")
+            first_response = client.post(
+                "/api/destinations", json=_destination_request()
+            )
+            limited_response = client.post(
+                "/api/itinerary", json=_itinerary_request()
+            )
+
+    assert health_response.status_code == 200
+    assert first_response.status_code == 200
+    assert limited_response.status_code == 429
+    assert limited_response.headers["retry-after"]
+    assert limited_response.json()["detail"] == (
+        "Too many trip-generation requests. Please retry later."
+    )
+    plan_trip.assert_called_once()
+
+
+def test_destination_discovery_maps_request_to_recommendation_mode() -> None:
+    result = {
+        "status": "success",
+        "mode": "destination_discovery",
+        "source": "gemini",
+        "data": {
+            "destinations": [{"name": "Araku", "distance_km": 600}],
+        },
+    }
+    with patch("backend.main.plan_trip", return_value=result) as plan_trip:
+        response = client.post("/api/destinations", json=_destination_request())
+
+    assert response.status_code == 200
+    assert response.json()["mode"] == "destination_discovery"
+    assert response.json()["data"]["destinations"][0]["distance_status"] == (
+        "ai_estimate_unverified"
+    )
+    assert "distance_limitation" not in response.json()["data"]
+    mapped = plan_trip.call_args.args[0]
+    assert "destination" not in mapped
+    assert mapped["days"] == 3
+    assert mapped["interests"] == "Mountains & Valleys, Coffee & Nature"
+    assert mapped["traveller_category"] == "family"
+    assert mapped["number_of_travellers"] == 4
+
+
+def test_itinerary_maps_m3_fields_and_preserves_orchestrator_response() -> None:
+    result = {
+        "status": "success",
+        "mode": "itinerary",
+        "source": "gemini+m3",
+        "data": {
+            "travel_insights": {"budget_estimate": {"total_estimated_expenses": 9000}},
+            "weather_status": "not_requested",
+        },
+    }
+    with patch("backend.main.plan_trip", return_value=result) as plan_trip:
+        response = client.post("/api/itinerary", json=_itinerary_request())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "success"
+    assert body["source"] == "gemini+m3"
+    assert body["data"]["travel_insights"] == result["data"]["travel_insights"]
+    assert body["data"]["distance_status"] == "user_provided_unverified"
+    mapped = plan_trip.call_args.args[0]
+    assert mapped["destination"] == "Coorg"
+    assert mapped["distance_km"] == 570
+    assert mapped["activities_per_person_per_day"] == 250
+    assert mapped["dietary_preference"] == "vegetarian"
+    assert mapped["include_weather"] is False
+    assert mapped["traveller_category"] == "family"
+
+
+def test_negative_budget_is_rejected() -> None:
+    request = {**_destination_request(), "budget": -1}
+    response = client.post("/api/destinations", json=request)
+
+    assert response.status_code == 422
+    assert "budget" in str(response.json()["errors"])
+
+
+def test_invalid_dates_are_rejected() -> None:
+    request = {**_destination_request(), "start_date": "2026-02-30"}
+    response = client.post("/api/destinations", json=request)
+
+    assert response.status_code == 422
+
+
+def test_duration_must_match_inclusive_travel_dates() -> None:
+    request = {**_destination_request(), "days": 2}
+    response = client.post("/api/destinations", json=request)
+
+    assert response.status_code == 422
+
+
+def test_missing_traveller_count_is_rejected() -> None:
+    request = _destination_request()
+    del request["number_of_travellers"]
+    response = client.post("/api/destinations", json=request)
+
+    assert response.status_code == 422
+    assert "number_of_travellers" in str(response.json()["errors"])
+
+
+def test_missing_distance_is_reported_without_inventing_a_value() -> None:
+    request = _itinerary_request()
+    del request["distance_km"]
+    result = {
+        "status": "success",
+        "mode": "itinerary",
+        "source": "gemini",
+        "data": {"travel_insights": None},
+    }
+    with patch("backend.main.plan_trip", return_value=result) as plan_trip:
+        response = client.post("/api/itinerary", json=request)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data"]["distance_status"] == "unavailable"
+    assert "No route distance was provided" in body["data"]["distance_limitation"]
+    assert body["data"]["integration_warning"]
+    assert plan_trip.call_args.args[0]["distance_km"] is None
+
+
+def test_upstream_gemini_failure_is_sanitized() -> None:
+    with patch(
+        "backend.main.plan_trip",
+        side_effect=RuntimeError("secret upstream details"),
+    ):
+        response = client.post("/api/destinations", json=_destination_request())
+
+    assert response.status_code == 502
+    assert response.json()["status"] == "error"
+    assert "secret upstream details" not in response.text
+
+
+def test_cached_orchestrator_response_is_preserved() -> None:
+    result = {
+        "status": "success",
+        "mode": "itinerary",
+        "source": "cache",
+        "message": "AI unavailable. Showing a previously generated plan.",
+        "data": {"location_status": "unverified"},
+    }
+    with patch("backend.main.plan_trip", return_value=result):
+        response = client.post("/api/itinerary", json=_itinerary_request())
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "cache"
+    assert response.json()["message"] == result["message"]
+
+
+def test_m3_integration_warning_is_preserved() -> None:
+    result = {
+        "status": "success",
+        "mode": "itinerary",
+        "source": "gemini",
+        "data": {
+            "integration_warning": "M3 tools unavailable. Using AI estimates.",
+            "travel_insights": None,
+        },
+    }
+    with patch("backend.main.plan_trip", return_value=result):
+        response = client.post("/api/itinerary", json=_itinerary_request())
+
+    assert response.status_code == 200
+    assert response.json()["data"]["integration_warning"] == (
+        "M3 tools unavailable. Using AI estimates."
+    )
+
+
+def test_weather_unavailable_response_is_preserved() -> None:
+    weather = {
+        "data_status": "unavailable",
+        "forecast": [],
+        "error": "Forecast unavailable",
+    }
+    result = {
+        "status": "success",
+        "mode": "itinerary",
+        "source": "gemini+m3",
+        "data": {
+            "travel_insights": {"weather": weather},
+            "weather_status": "unavailable",
+        },
+    }
+    with patch("backend.main.plan_trip", return_value=result):
+        response = client.post("/api/itinerary", json=_itinerary_request())
+
+    assert response.status_code == 200
+    assert response.json()["data"]["travel_insights"]["weather"] == weather
+    assert response.json()["data"]["weather_status"] == "unavailable"
+
+
+def test_gemini_upstream_diagnostic_redacts_api_key(caplog) -> None:
+    api_key = "test-gemini-key-never-log"
+    error_body = json.dumps(
+        {"error": {"message": "The requested model is unavailable"}}
+    ).encode()
+    upstream_error = urllib.error.HTTPError(
+        "https://generativelanguage.googleapis.com/v1beta/models/test",
+        404,
+        "Not Found",
+        {},
+        io.BytesIO(error_body),
+    )
+
+    with patch.dict("os.environ", {"GEMINI_API_KEY": api_key}, clear=False):
+        with patch("ai.ai_engine.urllib.request.urlopen", side_effect=upstream_error):
+            with caplog.at_level(logging.ERROR, logger="ai.ai_engine"):
+                with pytest.raises(RuntimeError, match="404"):
+                    ask_gemini("diagnostic test prompt")
+
+    assert api_key not in caplog.text
+    assert "The requested model is unavailable" in caplog.text

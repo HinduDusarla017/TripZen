@@ -64,6 +64,7 @@ export default function TripPlannerPage() {
   const todayStr = TODAY_STR;
   const [origin, setOrigin] = useState('Hyderabad');
   const [budget, setBudget] = useState(16000);
+  const [numberOfTravellers, setNumberOfTravellers] = useState(2);
   const [startDate, setStartDate] = useState(DEFAULT_START);
   const [endDate, setEndDate] = useState(DEFAULT_END);
   const [interests, setInterests] = useState(['Mountains & Valleys', 'Coffee & Nature']);
@@ -88,6 +89,8 @@ export default function TripPlannerPage() {
     const preferences = {
       origin: origin.trim() || 'Hyderabad',
       budget: Number(budget),
+      totalBudget: Number(budget) * Number(numberOfTravellers),
+      numberOfTravellers: Number(numberOfTravellers),
       startDate,
       endDate,
       tripDays,
@@ -269,6 +272,33 @@ export default function TripPlannerPage() {
                 </button>
               ))}
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3">
+              <label className="space-y-2 text-sm font-semibold text-[#0B1F3A]">
+                Number of Travellers
+                <input
+                  type="number"
+                  min="1"
+                  max="50"
+                  step="1"
+                  value={numberOfTravellers}
+                  onChange={(e) => setNumberOfTravellers(Math.max(1, Number(e.target.value) || 1))}
+                  required
+                  className="w-full px-4 py-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[#0B1F3A] font-medium focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition-all"
+                />
+              </label>
+              <div className="rounded-2xl bg-sky-50 border border-sky-100 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wider text-sky-700">
+                  Estimated Total Group Budget
+                </p>
+                <p className="font-display text-xl font-extrabold text-[#0B1F3A] mt-1">
+                  {formatINR(Number(budget) * numberOfTravellers)}
+                </p>
+                <p className="text-xs text-slate-600 mt-1">
+                  {formatINR(budget)} per person × {numberOfTravellers} {numberOfTravellers === 1 ? 'traveller' : 'travellers'}
+                </p>
+              </div>
+            </div>
           </div>
 
           {/* Card 3: Travel Interests */}
@@ -398,7 +428,7 @@ export default function TripPlannerPage() {
                 Ready for personalized discovery
               </p>
               <p className="font-display text-lg sm:text-xl font-bold">
-                From {origin || 'India'} · {formatINR(budget)} budget · {travellerType}
+                From {origin || 'India'} · {formatINR(Number(budget) * numberOfTravellers)} group budget · {numberOfTravellers} travellers
               </p>
             </div>
             <button

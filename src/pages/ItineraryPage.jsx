@@ -21,14 +21,45 @@ import {
 } from 'lucide-react';
 import { DESTINATIONS, formatINR } from '../data/destinations';
 import ItineraryMap from '../components/ItineraryMap';
+import GeneratedItineraryPage from './GeneratedItineraryPage';
 
 const REFERENCE_NOW = Date.now();
 
 export default function ItineraryPage() {
   const { id } = useParams();
+  const location = useLocation();
+  const storedState = useMemo(() => {
+    try {
+      return {
+        preferences: JSON.parse(sessionStorage.getItem('tripzen_preferences') || 'null'),
+        destination: JSON.parse(
+          sessionStorage.getItem('tripzen_selected_destination') || 'null'
+        ),
+      };
+    } catch {
+      return { preferences: null, destination: null };
+    }
+  }, []);
+  const preferences = location.state?.preferences || storedState.preferences;
+  const selectedDestination =
+    location.state?.selectedDestination || storedState.destination;
   const destination = useMemo(() => {
     return DESTINATIONS.find((d) => d.id === id) || DESTINATIONS[0];
   }, [id]);
+
+  const selectedSlug = selectedDestination?.name
+    ?.toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  if (preferences && selectedDestination && selectedSlug === id) {
+    return (
+      <GeneratedItineraryPage
+        key={selectedSlug}
+        preferences={preferences}
+        destination={selectedDestination}
+      />
+    );
+  }
 
   return <ItineraryContent key={destination.id} destination={destination} />;
 }
@@ -204,7 +235,9 @@ function ItineraryContent({ destination }) {
                     Weather Outlook
                   </h2>
                   <p className="text-xs text-slate-500">
-                    {weatherMode === 'pending' ? 'Extended travel window' : 'Live seasonal profile'}
+                    {weatherMode === 'pending'
+                      ? 'Trip-date weather not checked'
+                      : 'Curated climate reference · not live'}
                   </p>
                 </div>
               </div>
@@ -242,14 +275,13 @@ function ItineraryContent({ destination }) {
                   <AlertCircle className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="font-display text-sm font-bold text-[#0B1F3A]">
-                      Hourly Forecast Pending
+                      Trip-Date Weather Not Checked
                     </p>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Exact 7-day meteorological forecasts activate within 7 days of your departure
-                      {preferences?.startDate ? ` (${preferences.startDate})` : ''}. Based on{' '}
-                      <strong>{destination.bestSeason}</strong> historical patterns, expect{' '}
+                      This curated itinerary does not fetch a live forecast for your departure
+                      {preferences?.startDate ? ` (${preferences.startDate})` : ''}. Its climate reference is based on{' '}
                       <strong>{destination.weather.temp}</strong> and{' '}
-                      <strong>{destination.weather.condition.toLowerCase()}</strong>.
+                      <strong>{destination.weather.condition.toLowerCase()}</strong> and is not a trip-date forecast.
                     </p>
                   </div>
                 </div>
@@ -280,7 +312,7 @@ function ItineraryContent({ destination }) {
                   </div>
                 </div>
                 <p className="text-xs text-slate-600 bg-[#F4F8FC] rounded-xl px-3.5 py-2.5 border border-slate-200/70">
-                  {destination.weather.forecastNote}
+                  Curated climate reference only; this is not live or trip-date weather. {destination.weather.forecastNote}
                 </p>
               </div>
             )}

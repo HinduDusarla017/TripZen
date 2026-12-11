@@ -1,19 +1,38 @@
 import os
 import json
+import logging
 import urllib.request
 import urllib.error
 import time
+
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+logger = logging.getLogger(__name__)
+
+
+def _safe_provider_message(error, api_key):
+    """Extract a bounded provider message without retaining the API key."""
+    try:
+        payload = json.loads(error.read().decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, OSError):
+        return "Provider returned no readable error message"
+
+    provider_error = payload.get("error") if isinstance(payload, dict) else None
+    message = provider_error.get("message") if isinstance(provider_error, dict) else None
+    if not isinstance(message, str) or not message:
+        return "Provider returned no readable error message"
+    return message.replace(api_key, "[REDACTED]")[:500]
 
 
 def ask_gemini(prompt):
     api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
+        logger.error("Gemini request skipped: GEMINI_API_KEY is not configured")
         raise ValueError("Gemini API key is missing")
 
     model = os.getenv(
         "GEMINI_MODEL",
-        "gemini-3.5-flash-lite"
+        DEFAULT_GEMINI_MODEL
     )
 
     url = (
@@ -52,22 +71,36 @@ def ask_gemini(prompt):
             return result["candidates"][0]["content"]["parts"][0]["text"]
 
         except urllib.error.HTTPError as error:
-            details = error.read().decode("utf-8")
+            details = _safe_provider_message(error, api_key)
 
             if error.code in (429, 500, 502, 503, 504) and attempt < 2:
-                print("Gemini busy. Retrying...")
+                logger.warning(
+                    "Gemini request retrying: model=%s status=%s",
+                    model,
+                    error.code,
+                )
                 time.sleep(5 * (attempt + 1))
                 continue
 
+            logger.error(
+                "Gemini request failed: model=%s status=%s provider_message=%s",
+                model,
+                error.code,
+                details,
+            )
             raise RuntimeError(
                 f"Gemini API error: {error.code} - {details}"
             ) from error
 
-        except (TimeoutError, urllib.error.URLError):
+        except (TimeoutError, urllib.error.URLError) as error:
+            logger.warning(
+                "Gemini connection failed: model=%s error_type=%s",
+                model,
+                type(error).__name__,
+            )
             if attempt == 2:
                 raise
 
-            print("Connection issue. Retrying...")
             time.sleep(5 * (attempt + 1))
 
 
