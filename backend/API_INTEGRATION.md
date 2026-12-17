@@ -119,6 +119,23 @@ deployments with multiple workers or replicas should also enforce a shared
 limit at the gateway or load balancer. Request bodies are limited to 32 KiB;
 the API also bounds text fields and preference-list sizes.
 
+## Authentication
+
+`POST /api/destinations` and `POST /api/itinerary` require
+`Authorization: Bearer <Firebase ID token>`. The backend verifies the token
+with Firebase Admin, checks revocation, and requires the verified-email claim.
+Swagger/OpenAPI exposes an HTTP Bearer authorization control. `/api/health`
+remains public and does not require Firebase credentials.
+
+- Missing, invalid, expired, or revoked tokens return HTTP `401`.
+- A valid token without `email_verified: true` returns HTTP `403`.
+- Missing/invalid Firebase Admin configuration or unavailable verification
+  certificates return HTTP `503`; requests fail closed.
+
+Set `FIREBASE_SERVICE_ACCOUNT_JSON` only in the backend environment. It must
+contain a service account for the same Firebase project as the frontend. Never
+place this credential in a frontend `VITE_*` variable or commit it.
+
 ### Errors
 
 Invalid requests return HTTP `422` with field-level messages and do not echo
@@ -141,16 +158,16 @@ From the repository root, install the backend dependencies:
 python -m pip install -r backend\requirements.txt
 ```
 
-Copy `backend\.env.example` to `backend\.env` and set
-`GEMINI_API_KEY` on the backend only. `GEMINI_MODEL` defaults to
-`gemini-3.5-flash-lite`. `FRONTEND_ORIGINS` is a comma-separated list of extra
+If `backend\.env` does not already exist, copy `backend\.env.example` to it;
+do not overwrite an existing local file. Set `GEMINI_API_KEY` and
+`FIREBASE_SERVICE_ACCOUNT_JSON` in the backend only. `GEMINI_MODEL` defaults
+to `gemini-3.5-flash-lite`. `FRONTEND_ORIGINS` is a comma-separated list of
 deployed frontend origins; localhost Vite origins on port 5173 are always
 allowed.
 
 For production, set `FRONTEND_ORIGINS` to the exact deployed frontend origins.
-See the repository README for Vercel and Render configuration, Firebase
-authorized domains, and the current limitation that Firebase tokens are not
-verified by this API.
+See the repository README and `docs/DEPLOYMENT.md` for Netlify and Render
+configuration, Firebase authorized domains, and service-account setup.
 
 Start the API from the repository root:
 

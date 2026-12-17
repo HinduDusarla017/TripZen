@@ -1,11 +1,28 @@
+import { auth } from '../firebase/firebase';
+
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+const configuredApiHostname = (() => {
+  if (!configuredApiBaseUrl) return '';
+  try {
+    return new URL(configuredApiBaseUrl).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+})();
+const productionApiUsesLocalhost =
+  import.meta.env.PROD &&
+  (['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'].includes(
+    configuredApiHostname
+  ) ||
+    configuredApiHostname.endsWith('.localhost'));
 const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+  configuredApiBaseUrl || (import.meta.env.DEV ? 'http://localhost:8000' : '')
 ).replace(/\/+$/, '');
 const inFlightRequests = new Map();
 
 function postJson(path, payload) {
   const body = JSON.stringify(payload);
-  const requestKey = `${path}:${body}`;
+  const requestKey = `${auth.currentUser?.uid || 'unauthenticated'}:${path}:${body}`;
   const existingRequest = inFlightRequests.get(requestKey);
   if (existingRequest) return existingRequest;
 
@@ -19,11 +36,40 @@ function postJson(path, payload) {
 }
 
 async function sendJson(path, body) {
+  if (!API_BASE_URL) {
+    throw new Error(
+      'TripZen API is not configured. Set VITE_API_BASE_URL to the backend URL and rebuild the frontend.'
+    );
+  }
+  if (productionApiUsesLocalhost) {
+    throw new Error(
+      'TripZen production API cannot use a local address. Set VITE_API_BASE_URL to the deployed backend URL and rebuild the frontend.'
+    );
+  }
+
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Sign in before generating a trip.');
+  }
+  if (!currentUser.emailVerified) {
+    throw new Error('Verify your email address before generating a trip.');
+  }
+
+  let idToken;
+  try {
+    idToken = await currentUser.getIdToken();
+  } catch {
+    throw new Error('Could not authenticate this request. Please sign in again.');
+  }
+
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body,
     });
   } catch {

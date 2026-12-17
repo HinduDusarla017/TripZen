@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 
 function escapeHtml(value) {
@@ -14,6 +14,19 @@ function escapeHtml(value) {
   });
 }
 
+function isValidCoordinates(value) {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    Number.isFinite(value[0]) &&
+    Number.isFinite(value[1]) &&
+    value[0] >= -90 &&
+    value[0] <= 90 &&
+    value[1] >= -180 &&
+    value[1] <= 180
+  );
+}
+
 export default function ItineraryMap({
   destinationName,
   center,
@@ -24,13 +37,32 @@ export default function ItineraryMap({
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const layerGroupRef = useRef(null);
-  const initialCenterRef = useRef(center || [15.335, 76.46]);
+  const validStops = useMemo(
+    () =>
+      Array.isArray(stops)
+        ? stops.filter((stop) => isValidCoordinates(stop?.coords))
+        : [],
+    [stops]
+  );
+  const hasUnmappedStops =
+    Array.isArray(stops) && validStops.length < stops.length;
+  const mapCenter = isValidCoordinates(center)
+    ? center
+    : validStops[0]?.coords;
+  const centerLatitude = mapCenter?.[0] ?? null;
+  const centerLongitude = mapCenter?.[1] ?? null;
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (
+      !containerRef.current ||
+      centerLatitude === null ||
+      centerLongitude === null
+    ) {
+      return;
+    }
 
     const map = L.map(containerRef.current, {
-      center: initialCenterRef.current,
+      center: [centerLatitude, centerLongitude],
       zoom: 12,
       scrollWheelZoom: false,
     });
@@ -49,16 +81,20 @@ export default function ItineraryMap({
       mapRef.current = null;
       layerGroupRef.current = null;
     };
-  }, []);
+  }, [centerLatitude, centerLongitude]);
 
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
-    if (!map || !group || !stops?.length) return;
+    if (!map || !group) return;
 
     group.clearLayers();
+    if (!validStops.length) {
+      if (mapCenter) map.setView(mapCenter, 12);
+      return;
+    }
 
-    const latLngs = stops.map((stop) => stop.coords);
+    const latLngs = validStops.map((stop) => stop.coords);
 
     if (latLngs.length > 1) {
       L.polyline(latLngs, {
@@ -69,7 +105,7 @@ export default function ItineraryMap({
       }).addTo(group);
     }
 
-    stops.forEach((stop, index) => {
+    validStops.forEach((stop, index) => {
       const isSelected = activeStopTitle === stop.title;
       const icon = L.divIcon({
         className: 'tripzen-marker',
@@ -114,7 +150,7 @@ export default function ItineraryMap({
     });
 
     if (activeStopTitle) {
-      const target = stops.find((s) => s.title === activeStopTitle);
+      const target = validStops.find((stop) => stop.title === activeStopTitle);
       if (target) {
         map.flyTo(target.coords, 13, { duration: 0.7 });
         return;
@@ -127,13 +163,30 @@ export default function ItineraryMap({
       const bounds = L.latLngBounds(latLngs);
       map.fitBounds(bounds, { padding: [45, 45], maxZoom: 13 });
     }
-  }, [stops, activeStopTitle, destinationName, onSelectStop]);
+  }, [stops, validStops, activeStopTitle, destinationName, onSelectStop, mapCenter]);
 
   return (
     <div className="relative w-full h-[360px] sm:h-[420px] rounded-2xl overflow-hidden border border-slate-200/90 shadow-inner bg-slate-100">
-      <div ref={containerRef} className="w-full h-full" />
+      {mapCenter ? (
+        <div ref={containerRef} className="w-full h-full" />
+      ) : (
+        <div
+          className="flex h-full items-center justify-center px-6 text-center text-sm text-slate-600"
+          role="status"
+        >
+          A map cannot be shown because this destination has no valid coordinates.
+        </div>
+      )}
+      {mapCenter && hasUnmappedStops && (
+        <div
+          className="absolute left-3 top-3 z-[20] rounded-lg bg-white/95 px-3 py-2 text-xs text-slate-700 shadow-sm"
+          role="status"
+        >
+          Some stops do not have valid coordinates and are not shown.
+        </div>
+      )}
       <div className="absolute bottom-3 left-3 z-[20] px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md shadow-sm border border-slate-200/80 text-[11px] font-semibold text-[#0B1F3A]">
-        {destinationName} · OpenStreetMap waypoints
+        {destinationName} · OpenStreetMap markers; lines are visual guides, not road routes
       </div>
     </div>
   );

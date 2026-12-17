@@ -14,11 +14,30 @@ import {
 import { Link } from 'react-router-dom';
 import { formatINR } from '../data/destinations';
 import { generateItinerary } from '../services/api';
+import ItineraryMap from '../components/ItineraryMap';
 
 function amount(value) {
   return typeof value === 'number' && Number.isFinite(value)
     ? formatINR(value)
     : 'Not available';
+}
+
+function getCoordinatePair(value) {
+  const latitude = value?.latitude;
+  const longitude = value?.longitude;
+  if (
+    typeof latitude !== 'number' ||
+    !Number.isFinite(latitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    typeof longitude !== 'number' ||
+    !Number.isFinite(longitude) ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return null;
+  }
+  return [latitude, longitude];
 }
 
 function apiRequest(preferences, destination) {
@@ -326,6 +345,20 @@ export default function GeneratedItineraryPage({ preferences, destination }) {
   const referenceImage =
     destination.image || '/images/hero-mountain.jpg';
   const insights = result?.travel_insights;
+  const destinationCoordinates = getCoordinatePair(
+    result?.destination_coordinates
+  );
+  const mapStops = destinationCoordinates
+    ? [
+        {
+          title: destination.name,
+          time: 'Trip destination',
+          type: 'Geocoded destination',
+          duration: 'Destination only',
+          coords: destinationCoordinates,
+        },
+      ]
+    : [];
 
   return (
     <div className="pt-16 bg-[#F4F8FC] min-h-screen animate-page-enter">
@@ -438,6 +471,27 @@ export default function GeneratedItineraryPage({ preferences, destination }) {
                 {result.integration_warning}
               </div>
             )}
+
+            <section className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-sm space-y-3">
+              <div>
+                <h2 className="font-display text-xl font-bold text-[#0B1F3A]">
+                  Destination Map
+                </h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  {destinationCoordinates
+                    ? 'Open-Meteo geocoding returned this destination pin. Itinerary stops are not individually geocoded, and no road route is shown.'
+                    : 'A destination map is unavailable because its coordinates could not be verified.'}
+                </p>
+              </div>
+              {destinationCoordinates && (
+                <ItineraryMap
+                  destinationName={destination.name}
+                  center={destinationCoordinates}
+                  stops={mapStops}
+                  activeStopTitle={null}
+                />
+              )}
+            </section>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               {result.itinerary.map((day) => (

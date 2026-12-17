@@ -10,12 +10,13 @@ create a web server or depend on FastAPI or Gemini.
 From the repository root:
 
 ```powershell
-python demo_m3.py
-python demo_m3.py --no-weather
-python -m unittest discover -s m3_tests -v
+$env:PYTHONPATH = (Resolve-Path backend).Path
+python backend\demo_m3.py
+python backend\demo_m3.py --no-weather
+python -m pytest backend\m3_tests -q
 ```
 
-`python demo_m3.py` requests a real Open-Meteo forecast by default.
+`python backend\demo_m3.py` requests a real Open-Meteo forecast by default.
 `--no-weather` explicitly disables the request and returns
 `weather.data_status="not_requested"`. The demo's cost estimates are
 deterministic in both modes. API failures return an unavailable weather status
@@ -113,7 +114,7 @@ For the central backend/orchestrator, import and call the integration function
 and pass its dictionary through or serialize it with `json.dumps`:
 
 ```python
-from m3_travel_tools.travel_insights import generate_travel_insights
+from backend.m3_travel_tools.travel_insights import generate_travel_insights
 
 result = generate_travel_insights(
     origin=request.origin,

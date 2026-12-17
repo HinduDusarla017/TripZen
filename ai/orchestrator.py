@@ -9,12 +9,48 @@ from .ai_engine import (
 
 from .cache import save_cache, load_cache
 from .budget_optimizer import optimize_budget
+from backend.m3_travel_tools.weather import WeatherDataError, get_coordinates
 
 from backend.m3_travel_tools.travel_insights import (
     generate_travel_insights
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _destination_coordinates(
+    destination: str,
+    insights: dict[str, object] | None,
+) -> dict[str, float] | None:
+    weather = insights.get("weather") if isinstance(insights, dict) else None
+    coordinates = weather.get("coordinates") if isinstance(weather, dict) else None
+    if isinstance(coordinates, dict):
+        latitude = coordinates.get("latitude")
+        longitude = coordinates.get("longitude")
+        if (
+            isinstance(latitude, (int, float))
+            and not isinstance(latitude, bool)
+            and isinstance(longitude, (int, float))
+            and not isinstance(longitude, bool)
+            and -90 <= latitude <= 90
+            and -180 <= longitude <= 180
+        ):
+            return {"latitude": float(latitude), "longitude": float(longitude)}
+
+    try:
+        location = get_coordinates(destination)
+    except (WeatherDataError, OSError, TypeError, ValueError) as error:
+        logger.info(
+            "Destination map coordinates unavailable: destination=%s error_type=%s",
+            destination,
+            type(error).__name__,
+        )
+        return None
+
+    return {
+        "latitude": float(location["latitude"]),
+        "longitude": float(location["longitude"]),
+    }
 
 
 def plan_trip(user_data):
@@ -147,6 +183,14 @@ def plan_trip(user_data):
             result = generate_itinerary(
                 destination=destination,
                 **itinerary_preferences
+            )
+            result["destination_coordinates"] = _destination_coordinates(
+                destination, insights
+            )
+            result["map_status"] = (
+                "available"
+                if result["destination_coordinates"] is not None
+                else "unavailable"
             )
 
             if insights:

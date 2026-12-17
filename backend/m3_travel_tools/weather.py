@@ -438,6 +438,20 @@ def get_weather_insights(
 
     try:
         location = get_coordinates(destination, country_code)
+    except (WeatherDataError, TypeError, ValueError) as exc:
+        result["error"] = str(exc)
+        return result
+
+    result.update(
+        {
+            "destination": location["name"],
+            "coordinates": {
+                "latitude": location["latitude"],
+                "longitude": location["longitude"],
+            },
+        }
+    )
+    try:
         forecast_result = get_weather_forecast(
             location["latitude"],
             location["longitude"],
@@ -454,11 +468,6 @@ def get_weather_insights(
     advice = generate_weather_advice(forecast)
     result.update(
         {
-            "destination": location["name"],
-            "coordinates": {
-                "latitude": location["latitude"],
-                "longitude": location["longitude"],
-            },
             "forecast": forecast,
             "travel_advice": advice["travel_advice"],
             "packing_suggestions": advice["packing_suggestions"],

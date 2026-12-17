@@ -6,6 +6,13 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+*.tmp
+*.temp
+*.bak
+*.orig
+*.swp
+test-results/
+playwright-report/
 
 # JavaScript dependencies and build output
 node_modules/
@@ -14,6 +21,7 @@ dist-ssr/
 build/
 coverage/
 *.local
+*.tsbuildinfo
 
 # Python environments, caches, and build output
 .venv/
@@ -23,6 +31,8 @@ ENV/
 .tox/
 __pycache__/
 .pytest_cache/
+.coverage
+.coverage.*
 .mypy_cache/
 .ruff_cache/
 *.py[cod]
@@ -33,6 +43,16 @@ pip-wheel-metadata/
 .env
 .env.*
 !.env.example
+
+# Local Firebase and other private service credentials
+*.pem
+*.key
+*service-account*.json
+*service_account*.json
+*serviceAccount*.json
+firebase-adminsdk-*.json
+*-firebase-adminsdk-*.json
+.firebase/
 
 # Editor directories and files
 .vscode/*

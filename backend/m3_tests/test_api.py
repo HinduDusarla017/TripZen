@@ -5,17 +5,22 @@ import json
 import logging
 import urllib.error
 from datetime import date, timedelta
+from typing import Callable
 from unittest.mock import patch
 
 import pytest
+from firebase_admin import auth as firebase_auth
 from fastapi.testclient import TestClient
 
 from ai.ai_engine import ask_gemini
 from backend.main import (
+    FirebaseAdminConfigurationError,
     MAX_REQUEST_BODY_BYTES,
     _rate_limit_buckets,
     _rate_limit_lock,
+    _decode_firebase_id_token,
     app,
+    require_verified_firebase_user,
 )
 
 
@@ -29,6 +34,20 @@ def clear_generation_rate_limits():
     yield
     with _rate_limit_lock:
         _rate_limit_buckets.clear()
+
+
+@pytest.fixture(autouse=True)
+def allow_verified_test_user():
+    previous = app.dependency_overrides.get(require_verified_firebase_user)
+    app.dependency_overrides[require_verified_firebase_user] = lambda: {
+        "uid": "test-user",
+        "email_verified": True,
+    }
+    yield
+    if previous is None:
+        app.dependency_overrides.pop(require_verified_firebase_user, None)
+    else:
+        app.dependency_overrides[require_verified_firebase_user] = previous
 
 
 def _dates() -> tuple[str, str]:
@@ -85,6 +104,129 @@ def test_health_does_not_call_gemini() -> None:
         "strict-origin-when-cross-origin"
     )
     plan_trip.assert_not_called()
+
+
+def test_openapi_documents_bearer_authentication() -> None:
+    schema = client.get("/openapi.json").json()
+
+    assert schema["components"]["securitySchemes"]["HTTPBearer"]["scheme"] == (
+        "bearer"
+    )
+    assert schema["paths"]["/api/destinations"]["post"]["security"] == [
+        {"HTTPBearer": []}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "body_factory"),
+    [
+        ("/api/destinations", _destination_request),
+        ("/api/itinerary", _itinerary_request),
+    ],
+)
+def test_generation_endpoints_require_a_firebase_id_token(
+    path: str, body_factory: Callable[[], dict[str, object]]
+) -> None:
+    app.dependency_overrides.pop(require_verified_firebase_user, None)
+
+    response = client.post(path, json=body_factory())
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_unverified_firebase_email_is_forbidden() -> None:
+    app.dependency_overrides.pop(require_verified_firebase_user, None)
+    with patch(
+        "backend.main._decode_firebase_id_token",
+        return_value={"uid": "test-user", "email_verified": False},
+    ):
+        response = client.post(
+            "/api/destinations",
+            json=_destination_request(),
+            headers={"Authorization": "Bearer test-token"},
+        )
+
+    assert response.status_code == 403
+    assert "Verify your email" in response.json()["detail"]
+
+
+def test_invalid_firebase_id_token_is_unauthorized() -> None:
+    app.dependency_overrides.pop(require_verified_firebase_user, None)
+    with patch(
+        "backend.main._decode_firebase_id_token",
+        side_effect=firebase_auth.InvalidIdTokenError("invalid token"),
+    ):
+        response = client.post(
+            "/api/destinations",
+            json=_destination_request(),
+            headers={"Authorization": "Bearer invalid-token"},
+        )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_verified_firebase_user_can_generate_destinations() -> None:
+    app.dependency_overrides.pop(require_verified_firebase_user, None)
+    result = {
+        "status": "success",
+        "mode": "destination_discovery",
+        "source": "gemini",
+        "data": {"destinations": []},
+    }
+    with (
+        patch(
+            "backend.main._decode_firebase_id_token",
+            return_value={"uid": "test-user", "email_verified": True},
+        ),
+        patch("backend.main.plan_trip", return_value=result),
+    ):
+        response = client.post(
+            "/api/destinations",
+            json=_destination_request(),
+            headers={"Authorization": "Bearer test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["mode"] == "destination_discovery"
+
+
+def test_firebase_token_decoder_checks_revocation() -> None:
+    with (
+        patch(
+            "backend.main._get_firebase_admin_app",
+            return_value=object(),
+        ) as get_app,
+        patch(
+            "backend.main.firebase_auth.verify_id_token",
+            return_value={"uid": "test-user", "email_verified": True},
+        ) as verify_token,
+    ):
+        claims = _decode_firebase_id_token("test-token")
+
+    assert claims["uid"] == "test-user"
+    verify_token.assert_called_once_with(
+        "test-token",
+        app=get_app.return_value,
+        check_revoked=True,
+    )
+
+
+def test_firebase_admin_configuration_failure_fails_closed() -> None:
+    app.dependency_overrides.pop(require_verified_firebase_user, None)
+    with patch(
+        "backend.main._decode_firebase_id_token",
+        side_effect=FirebaseAdminConfigurationError(),
+    ):
+        response = client.post(
+            "/api/destinations",
+            json=_destination_request(),
+            headers={"Authorization": "Bearer test-token"},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Server authentication is not configured."
 
 
 def test_generation_endpoints_share_per_client_rate_limit() -> None:

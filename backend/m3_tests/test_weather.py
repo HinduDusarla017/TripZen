@@ -276,6 +276,26 @@ class WeatherIntelligenceTests(unittest.TestCase):
         self.assertEqual(mock_urlopen.call_count, 1)
 
     @patch("m3_travel_tools.weather.urlopen")
+    def test_forecast_failure_preserves_successful_destination_coordinates(
+        self, mock_urlopen: unittest.mock.Mock
+    ) -> None:
+        mock_urlopen.side_effect = [
+            FakeResponse(geocoding_response()),
+            TimeoutError("timeout"),
+        ]
+
+        result = get_weather_insights(
+            "Pune", self.tomorrow.isoformat(), self.tomorrow.isoformat()
+        )
+
+        self.assertEqual(result["data_status"], "unavailable")
+        self.assertEqual(
+            result["coordinates"],
+            {"latitude": 18.5204, "longitude": 73.8567},
+        )
+        self.assertEqual(result["forecast"], [])
+
+    @patch("m3_travel_tools.weather.urlopen")
     def test_invalid_dates_are_rejected_before_network_request(
         self, mock_urlopen: unittest.mock.Mock
     ) -> None:

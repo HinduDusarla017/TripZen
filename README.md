@@ -48,16 +48,28 @@ React/Vite browser app
         ├─ Pydantic request validation
         └─ AI orchestrator
              ├─ Gemini destination/itinerary generation
+             ├─ Firebase ID-token and verified-email checks
              ├─ Existing cache and budget optimization
              └─ M3 transport, accommodation, food, budget, weather
 ```
 
+## Repository structure
+
+```text
+src/                         React application, pages, Firebase, and API client
+ai/                          Gemini integration and trip orchestration
+backend/                     FastAPI application, schemas, and M3 tools
+backend/m3_tests/             Backend and travel-estimate tests
+public/                       Static images and icons
+docs/                         Project audit and deployment instructions
+```
+
 The browser receives only the API base URL and Firebase web configuration.
-Gemini credentials are read by the backend and must never be placed in a
-`VITE_*` variable. Travel DNA is currently stored per Firebase UID in the
-browser's local storage; it is not synchronized between devices or stored in
-Supabase. Firebase sign-in is not currently verified by the FastAPI backend,
-so the generation endpoints remain public and protected only by rate limiting.
+Gemini and Firebase Admin credentials are read by the backend and must never
+be placed in a `VITE_*` variable. Generation endpoints require a valid Firebase
+ID token and a verified email. Travel DNA is currently stored per Firebase UID
+in the browser's local storage; it is not synchronized between devices or
+stored in Supabase.
 
 ## Requirements
 
@@ -73,10 +85,12 @@ Run commands from the repository root.
 
 ```powershell
 npm ci
+if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
 ```
 
-The Vite development server uses `http://localhost:5173` by default. To set a
-different backend URL locally, create `.env.local` in the repository root:
+Set the Firebase web configuration in `.env.local`. For local development,
+the backend URL defaults to `http://localhost:8000`; set a different URL in
+`.env.local` only if needed:
 
 ```dotenv
 VITE_API_BASE_URL=http://localhost:8000
@@ -91,11 +105,12 @@ build time.
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r backend\requirements.txt
-Copy-Item backend\.env.example backend\.env
+if (!(Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
 ```
 
 Edit `backend\.env` locally and set the variables described below. Keep the
-file private; it is ignored by Git.
+file private; it is ignored by Git. The conditional copy preserves existing
+local keys and settings.
 
 ## Environment variables
 
@@ -103,8 +118,9 @@ file private; it is ignored by Git.
 |---|---|---:|---|
 | `GEMINI_API_KEY` | `backend\.env` | Yes for AI | Gemini credential; backend only. |
 | `GEMINI_MODEL` | `backend\.env` | No | Gemini model; defaults to `gemini-3.5-flash-lite`. |
-| `FRONTEND_ORIGINS` | `backend\.env` | No | Comma-separated additional browser origins allowed by CORS. Local Vite origins remain allowed. |
-| `VITE_API_BASE_URL` | root `.env.local` or build environment | No | Backend URL; defaults to `http://localhost:8000`. Never put secrets in this variable. |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | `backend\.env` | Yes for generation API | Firebase Admin service-account JSON; private backend credential. |
+| `FRONTEND_ORIGINS` | `backend\.env` | Required for deployed browser access | Comma-separated frontend origins allowed by CORS. Local Vite origins remain allowed. |
+| `VITE_API_BASE_URL` | root `.env.local` or frontend build environment | Required for deployment; optional locally | Backend URL; defaults to `http://localhost:8000` only during Vite development. Production rejects missing or loopback URLs. Never put secrets in this variable. |
 | `VITE_FIREBASE_API_KEY` | root `.env.local` or build environment | Yes for auth | Firebase web app configuration. |
 | `VITE_FIREBASE_AUTH_DOMAIN` | root `.env.local` or build environment | Yes for auth | Firebase Authentication domain. |
 | `VITE_FIREBASE_PROJECT_ID` | root `.env.local` or build environment | Yes for auth | Firebase project identifier. |
@@ -138,36 +154,51 @@ Open the Vite URL shown in the terminal. The backend health endpoint is
 
 ## Production deployment
 
-The repository includes a Vercel SPA rewrite (`vercel.json`) and a Render
-Blueprint (`render.yaml`).
+The primary deployment configuration is Netlify for the frontend
+(`netlify.toml`) and Render for the backend (`render.yaml`). `vercel.json` is
+retained for an optional Vercel deployment and does not affect Netlify.
+The previously used Netlify hostname, [tripzen1.netlify.app](https://tripzen1.netlify.app),
+responded during the audit; its connection to the current backend and current
+workspace build has not been verified.
 
-### Vercel frontend
+### Netlify frontend
 
-1. Import the repository into Vercel with the repository root as the project
-   root and the Vite framework preset.
-2. Use `npm run build` as the build command and `dist` as the output directory.
-3. Configure the six `VITE_FIREBASE_*` values from the Firebase web app, plus
-   `VITE_API_BASE_URL` set to the Render service origin only (for example
-   `https://tripzen-api.onrender.com`, without `/api`).
-4. Add the deployed Vercel hostname(s) to Firebase Authentication's authorized
-   domains. Confirm Google and Email/Password sign-in providers are enabled.
+1. Import the repository into Netlify with the repository root as the base
+   directory. `netlify.toml` configures `npm run build`, `dist`, Node.js
+   22.12.0, and the SPA route fallback.
+2. Set `VITE_API_BASE_URL` to the backend service origin (without `/api`) and
+   provide the six `VITE_FIREBASE_*` web configuration values in the Netlify
+   site's environment settings. Rebuild after changing these build-time values.
+3. Add the deployed Netlify hostname to Firebase Authentication's authorized
+   domains and enable the required sign-in providers.
 
 ### Render backend
 
-1. Create a Blueprint instance from `render.yaml`; the blueprint uses the
-   repository root, installs `backend/requirements.txt`, runs
-   `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`, and checks
-   `/api/health`.
+1. Create a Blueprint instance from `render.yaml` with the repository root as
+   the service root. Do not set `backend/` as the root directory: the `ai/`
+   package is also required.
 2. Set `GEMINI_API_KEY` as a secret in the Render service environment. Set
    `GEMINI_MODEL` if using a model other than the configured default.
-3. Set `FRONTEND_ORIGINS` to the exact comma-separated Vercel origin(s), without
-   trailing slashes. The backend also permits the two localhost Vite origins.
-4. Keep automatic deployment disabled until you are ready to deploy; the
-   blueprint does not enable auto-deploy.
+3. Set `FRONTEND_ORIGINS` to the exact comma-separated deployed frontend
+   origin(s), without trailing slashes. The backend also permits the two
+   localhost Vite origins.
+4. The Blueprint installs `backend/requirements.txt`, starts
+   `backend.main:app` on `0.0.0.0:$PORT`, and checks `/api/health`. Automatic
+   deployment is disabled in the existing configuration.
 
-The API currently has no Firebase ID-token verification. CORS is not an
-authorization boundary; configure shared rate limiting and monitoring before
-public launch, and do not treat frontend sign-in as backend access control.
+See [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) for dashboard steps,
+environment variables, verification, and troubleshooting.
+
+### Optional Vercel frontend
+
+`vercel.json` retains the SPA rewrite and security headers for a Vercel
+deployment. Configure the repository root, `npm run build`, `dist`, the same
+frontend environment variables, and the Vercel hostname in Firebase Auth.
+
+CORS is not an authorization boundary. The generation endpoints verify Firebase
+ID tokens and require verified email claims; keep the Firebase Admin
+service-account JSON private. The IP rate limit remains process-local, so
+configure shared rate limiting and monitoring before public launch.
 
 ## API endpoints
 
@@ -223,7 +254,13 @@ mock external weather calls.
   available provider quota.
 - Travel DNA preferences are local to the current browser and are sent to the
   backend only with trip-generation requests; they are not cloud-synchronized.
-- The API has no user authentication. Its per-process rate limit is not
-  shared across workers or replicas.
+- Firebase Authentication is required for trip generation; Firebase Admin
+  service-account credentials must be configured on the backend. Curated pages
+  remain accessible to signed-in users while the API enforces verified email.
+- The per-process rate limit is not shared across workers or replicas.
 - Configure production CORS origins, shared rate limiting, and monitoring
   before exposing the API publicly.
+
+## Credits
+
+TripZen is credited to Team Code_Trio, as shown in the application.

@@ -1,5 +1,6 @@
 """FastAPI entry point for the existing TripZen orchestrator."""
 
+import json
 import logging
 import os
 from collections import OrderedDict, deque
@@ -10,10 +11,15 @@ from time import monotonic
 from typing import Any
 
 from dotenv import load_dotenv
+import firebase_admin
+from firebase_admin import auth as firebase_auth
+from firebase_admin import credentials as firebase_credentials
+from firebase_admin.exceptions import FirebaseError
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 # Load the backend-local file before importing the AI modules.
 logger = logging.getLogger(__name__)
@@ -42,6 +48,117 @@ MAX_RATE_LIMIT_CLIENTS = 10_000
 MAX_REQUEST_BODY_BYTES = 32 * 1024
 _rate_limit_buckets: OrderedDict[str, deque[float]] = OrderedDict()
 _rate_limit_lock = Lock()
+_firebase_admin_lock = Lock()
+_firebase_admin_app: firebase_admin.App | None = None
+_firebase_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class FirebaseAdminConfigurationError(Exception):
+    """Raised when Firebase Admin credentials are absent or invalid."""
+
+
+def _get_firebase_admin_app() -> firebase_admin.App:
+    global _firebase_admin_app
+    if _firebase_admin_app is not None:
+        return _firebase_admin_app
+
+    with _firebase_admin_lock:
+        if _firebase_admin_app is not None:
+            return _firebase_admin_app
+
+        service_account_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
+        if not service_account_json:
+            raise FirebaseAdminConfigurationError(
+                "FIREBASE_SERVICE_ACCOUNT_JSON is not configured"
+            )
+
+        try:
+            service_account_info = json.loads(service_account_json)
+            if not isinstance(service_account_info, dict):
+                raise ValueError("Service account configuration must be an object")
+            project_id = service_account_info.get("project_id")
+            if not isinstance(project_id, str) or not project_id.strip():
+                raise ValueError("Service account project_id is required")
+            credential = firebase_credentials.Certificate(service_account_info)
+            _firebase_admin_app = firebase_admin.initialize_app(
+                credential,
+                options={"projectId": project_id},
+                name="tripzen-api",
+            )
+        except (TypeError, ValueError, FirebaseError) as error:
+            raise FirebaseAdminConfigurationError(
+                "Firebase Admin credentials are invalid"
+            ) from error
+
+    return _firebase_admin_app
+
+
+def _decode_firebase_id_token(token: str) -> dict[str, Any]:
+    return firebase_auth.verify_id_token(
+        token,
+        app=_get_firebase_admin_app(),
+        check_revoked=True,
+    )
+
+
+def require_verified_firebase_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(
+        _firebase_bearer_scheme
+    ),
+) -> dict[str, Any]:
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="A Firebase ID token is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        claims = _decode_firebase_id_token(credentials.credentials)
+    except FirebaseAdminConfigurationError as error:
+        logger.error("Firebase Admin authentication is not configured")
+        raise HTTPException(
+            status_code=503,
+            detail="Server authentication is not configured.",
+        ) from error
+    except firebase_auth.CertificateFetchError as error:
+        logger.error("Firebase token verification certificate fetch failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication service is temporarily unavailable.",
+        ) from error
+    except (
+        firebase_auth.InvalidIdTokenError,
+        firebase_auth.ExpiredIdTokenError,
+        firebase_auth.RevokedIdTokenError,
+        firebase_auth.UserNotFoundError,
+        ValueError,
+    ) as error:
+        logger.info(
+            "Firebase ID token rejected: error_type=%s",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=401,
+            detail="The Firebase ID token is invalid or expired.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from error
+    except FirebaseError as error:
+        logger.error(
+            "Firebase token verification failed: error_type=%s",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication service is temporarily unavailable.",
+        ) from error
+
+    if claims.get("email_verified") is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="Verify your email address before generating a trip.",
+        )
+    return claims
 
 
 def _enforce_generation_rate_limit(request: Request) -> None:
@@ -315,7 +432,10 @@ def health() -> dict[str, str]:
 
 @app.post(
     "/api/destinations",
-    dependencies=[Depends(_enforce_generation_rate_limit)],
+    dependencies=[
+        Depends(_enforce_generation_rate_limit),
+        Depends(require_verified_firebase_user),
+    ],
 )
 def discover_destinations(request: DestinationRequest) -> Any:
     user_data = _orchestrator_input(request)
@@ -325,7 +445,10 @@ def discover_destinations(request: DestinationRequest) -> Any:
 
 @app.post(
     "/api/itinerary",
-    dependencies=[Depends(_enforce_generation_rate_limit)],
+    dependencies=[
+        Depends(_enforce_generation_rate_limit),
+        Depends(require_verified_firebase_user),
+    ],
 )
 def generate_itinerary(request: ItineraryRequest) -> Any:
     user_data = _orchestrator_input(request)
